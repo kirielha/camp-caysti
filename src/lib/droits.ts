@@ -1,7 +1,7 @@
 // Règles de droits de l'espace personnel. Elles seront doublées par des
 // politiques RLS côté Supabase ; ici elles pilotent l'interface et la démo.
 
-import type { Fiche, Personnel } from '../types'
+import type { Fiche, Personnel, Projet } from '../types'
 
 export const estSuperAdmin = (p: Personnel) => p.roles.some((r) => r.role === 'super_admin')
 
@@ -28,5 +28,13 @@ export const peutModifierFiche = (f: Fiche, p: Personnel) =>
  */
 export const peutProgrammer = (f: Fiche, p: Personnel) =>
   f.statut_validation === 'validee' || f.auteur_id === p.id
+
+/** Projets visibles : validés, ses propres projets ; un admin voit tout. */
+export const projetVisible = (pr: Projet, p: Personnel) =>
+  pr.statut_validation === 'validee' || pr.auteur_id === p.id || estAdmin(p)
+
+/** L'auteur modifie son projet tant qu'il n'est pas validé ; un admin, toujours. */
+export const peutModifierProjet = (pr: Projet, p: Personnel) =>
+  estAdmin(p) || (pr.auteur_id === p.id && pr.statut_validation !== 'validee')
 
 export const nomComplet = (p: { prenom: string; nom: string }) => `${p.prenom} ${p.nom}`

@@ -82,3 +82,9 @@ export async function appeler<T>(client: SupabaseClient, fonction: string, args:
   if (reponse.error) throw traduireErreur(reponse.error)
   return reponse.data as T
 }
+
+/** Adresse publique d'un fichier de cours (espace de stockage « cours », lisible sans compte). */
+export function urlPublique(client: SupabaseClient, chemin: string): string {
+  if (/^(https?:|data:|blob:)/.test(chemin)) return chemin
+  return client.storage.from('cours').getPublicUrl(chemin).data.publicUrl
+}

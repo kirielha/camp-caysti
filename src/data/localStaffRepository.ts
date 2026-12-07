@@ -1,14 +1,16 @@
-import { estAdmin, estAdminCamp, ficheVisible, nomComplet, peutModifierFiche, peutProgrammer, peutValider } from '../lib/droits'
+import { estAdmin, estAdminCamp, ficheVisible, nomComplet, peutModifierFiche, peutModifierProjet, peutProgrammer, peutValider, projetVisible } from '../lib/droits'
+import { nomDeFichier } from '../lib/fichiers'
 import { nouvelId } from '../lib/ids'
 import { genererCode, normaliser } from '../lib/importEleves'
 import { tempsPilote, totaliser } from '../lib/scoring'
-import type { AtelierDuCamp, Choix, Eleve, EleveDuCamp, Fiche, GroupePourFormateur, LigneExport, Personnel, Question, Utilisateur } from '../types'
+import type { AtelierDuCamp, Choix, Eleve, EleveDuCamp, Fiche, GroupePourFormateur, LigneExport, Personnel, Question, ResumeProjet, TypeFiche, Utilisateur } from '../types'
 import type { BaseCamp } from './db'
-import { appliquerDeroule, comparerActivites, ordreDesParties, partiesDe } from './localParties'
+import { appliquerDeroule, appliquerDerouleProjet, comparateurDeroule, modulesDe, resumeProjet, urlFichierLocal } from './localProjets'
 import { creerRepositoryLocal } from './localRepository'
 import { ErreurDroits, type FicheEditable, type StaffRepository } from './staffRepository'
 
 const maintenant = () => new Date().toISOString()
+
 
 export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
   // les vues de session du formateur reprennent celles de l'espace élève (même base locale)
@@ -133,11 +135,15 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
           nb_en_cours: tentatives.filter((t) => t.statut === 'en_cours').length,
         }
       }))).filter((a): a is NonNullable<typeof a> => !!a)
-        .sort(comparerActivites(await ordreDesParties(db, ctx.atelier.id)))
+        .sort(await comparateurDeroule(db))
 
       const role = affectations.find((a) => a.utilisateur_id === p.id)?.role
-      const parties = await partiesDe(db, ctx.atelier.id)
-      return { ...ctx, role, nb_eleves: eleves.length, formateurs, eleves, parties, activites }
+      const projet = ctx.atelier.projet_id ? await db.projet.get(ctx.atelier.projet_id) : undefined
+      const modules = await modulesDe(db, ctx.atelier.projet_id, true)
+      return {
+        ...ctx, role, nb_eleves: eleves.length, formateurs, eleves, modules, activites,
+        projet: projet && { id: projet.id, titre_fr: projet.titre_fr, titre_en: projet.titre_en },
+      }
     },
 
     async resultatsSession(sessionId) {
@@ -243,17 +249,18 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
       await db.session_evaluation.update(sessionId, { classement_affiche: affiche })
     },
 
-    async ajouterActivite(groupeId, ficheId, p, partieId) {
+    async ajouterActivite(groupeId, ficheId, p, moduleId) {
       await verifierPilotage(groupeId, p)
       const fiche = await db.fiche.get(ficheId)
       if (!fiche) throw new Error('Fiche introuvable')
       if (!peutProgrammer(fiche, p)) throw new ErreurDroits('Cette fiche doit d’abord être validée par un admin')
-      if (partieId) {
-        const [partie, groupe] = await Promise.all([db.partie.get(partieId), db.groupe.get(groupeId)])
-        if (!partie || partie.atelier_id !== groupe?.atelier_id) throw new ErreurDroits('Cette partie n’appartient pas à l’atelier')
+      if (moduleId) {
+        const { atelier } = await contexteGroupe(groupeId)
+        const module = await db.module.get(moduleId)
+        if (!module || module.projet_id !== atelier.projet_id) throw new ErreurDroits('Ce module n’appartient pas au projet de l’atelier')
       }
       await db.session_evaluation.add({
-        id: nouvelId(), fiche_id: ficheId, groupe_id: groupeId, partie_id: partieId, mode: 'libre', mode_correction: fiche.mode_correction,
+        id: nouvelId(), fiche_id: ficheId, groupe_id: groupeId, module_id: moduleId, mode: 'libre', mode_correction: fiche.mode_correction,
         statut: 'brouillon', classement_affiche: fiche.type !== 'satisfaction', etape: 'attente',
       })
     },
@@ -391,6 +398,136 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
     },
 
     // ---------------------------------------------------------------- Gestion du camp
+    // ---------- Bibliothèque de projets ----------
+    async projets(p) {
+      const tous = (await db.projet.toArray()).filter((pr) => projetVisible(pr, p))
+      const resumes = await Promise.all(tous.map((pr) => resumeProjet(db, pr.id)))
+      return resumes.filter((r): r is ResumeProjet => !!r).sort((a, b) => a.projet.titre_fr.localeCompare(b.projet.titre_fr))
+    },
+
+    async chargerProjet(projetId, p) {
+      const pr = await db.projet.get(projetId)
+      if (!pr || !projetVisible(pr, p)) throw new ErreurDroits('Projet introuvable')
+      const resume = await resumeProjet(db, projetId)
+      return { ...resume!, modules: await modulesDe(db, projetId, true) }
+    },
+
+    async enregistrerProjet({ projet, modules }, p) {
+      const existant = projet.id ? await db.projet.get(projet.id) : undefined
+      if (existant && !peutModifierProjet(existant, p)) throw new ErreurDroits('Vous ne pouvez pas modifier ce projet')
+      if (!projet.titre_fr?.trim()) throw new ErreurDroits('Donnez un titre en français au projet')
+      const verifierFiche = async (id: string | undefined, type: TypeFiche) => {
+        if (!id) return
+        const f = await db.fiche.get(id)
+        if (!f || !ficheVisible(f, p)) throw new ErreurDroits('Fiche introuvable')
+        if (f.type !== type) throw new ErreurDroits(`La fiche « ${f.titre_fr} » n’a pas le bon type (attendu : ${type})`)
+      }
+      for (const m of modules) {
+        if (!m.titre_fr.trim()) throw new ErreurDroits('Chaque module doit avoir un titre')
+        await verifierFiche(m.fiche_pretest_id, 'pretest')
+        await verifierFiche(m.fiche_quiz_id, 'quiz')
+        await verifierFiche(m.fiche_posttest_id, 'posttest')
+        for (const c of m.cours) {
+          if (!c.titre_fr.trim()) throw new ErreurDroits('Chaque cours doit avoir un titre')
+          await verifierFiche(c.fiche_quiz_id, 'quiz')
+        }
+      }
+      const id = projet.id ?? nouvelId()
+      const vide = (t?: string) => t?.trim() || undefined
+      await db.transaction('rw', [db.projet, db.module, db.cours, db.ressource, db.session_evaluation, db.tentative, db.participant_session], async () => {
+        await db.projet.put({
+          ...existant, id, titre_fr: projet.titre_fr.trim(), titre_en: vide(projet.titre_en),
+          description_fr: vide(projet.description_fr), description_en: vide(projet.description_en), technologie_id: projet.technologie_id,
+          statut_validation: existant ? (existant.statut_validation === 'refusee' ? 'brouillon' : existant.statut_validation) : 'brouillon',
+          auteur_id: existant?.auteur_id ?? p.id,
+        })
+        const modulesAvant = await db.module.where('projet_id').equals(id).toArray()
+        const coursAvant = await db.cours.where('module_id').anyOf(modulesAvant.map((m) => m.id)).toArray()
+        const garderModules = new Set(modules.map((m) => m.id))
+        const garderCours = new Set(modules.flatMap((m) => m.cours.map((c) => c.id)))
+        for (const [i, m] of modules.entries()) {
+          const { cours, ...reste } = m
+          await db.module.put({
+            ...reste, projet_id: id, ordre: i + 1, titre_fr: m.titre_fr.trim(), titre_en: vide(m.titre_en),
+            objectif_fr: vide(m.objectif_fr), objectif_en: vide(m.objectif_en),
+            depot_consigne_fr: vide(m.depot_consigne_fr), depot_consigne_en: vide(m.depot_consigne_en),
+          })
+          for (const [k, c] of cours.entries()) {
+            const { ressources, ...champs } = c
+            await db.cours.put({
+              ...champs, module_id: m.id, ordre: k + 1, titre_fr: c.titre_fr.trim(), titre_en: vide(c.titre_en),
+              resume_fr: vide(c.resume_fr), resume_en: vide(c.resume_en), pdf: c.pdf || undefined,
+            })
+            await db.ressource.where('cours_id').equals(c.id).delete()
+            await db.ressource.bulkAdd(ressources.map((r, n) => ({ r, n })).filter(({ r }) => r.contenu.trim()).map(({ r, n }) => ({
+              id: nouvelId(), cours_id: c.id, ordre: n + 1, titre: r.titre.trim() || `Code ${n + 1}`, langage: vide(r.langage), contenu: r.contenu,
+            })))
+          }
+        }
+        // modules et cours retirés : leurs activités pas encore commencées disparaissent des groupes
+        const modulesRetires = modulesAvant.filter((m) => !garderModules.has(m.id)).map((m) => m.id)
+        const coursRetires = coursAvant.filter((c) => !garderCours.has(c.id)).map((c) => c.id)
+        const sessions = (await db.session_evaluation.toArray())
+          .filter((s) => (s.module_id && modulesRetires.includes(s.module_id)) || (s.cours_id && coursRetires.includes(s.cours_id)))
+        for (const s of sessions) {
+          if (await db.tentative.where('session_id').equals(s.id).count()) {
+            await db.session_evaluation.update(s.id, {
+              module_id: s.module_id && modulesRetires.includes(s.module_id) ? undefined : s.module_id,
+              cours_id: s.cours_id && coursRetires.includes(s.cours_id) ? undefined : s.cours_id,
+            })
+          } else {
+            await db.participant_session.where('session_id').equals(s.id).delete()
+            await db.session_evaluation.delete(s.id)
+          }
+        }
+        await db.ressource.where('cours_id').anyOf(coursRetires).delete()
+        await db.cours.bulkDelete(coursRetires)
+        await db.module.bulkDelete(modulesRetires)
+      })
+      await appliquerDerouleProjet(db, id)
+      return id
+    },
+
+    async soumettreProjet(projetId, p) {
+      const pr = await db.projet.get(projetId)
+      if (!pr || !peutModifierProjet(pr, p)) throw new ErreurDroits('Vous ne pouvez pas modifier ce projet')
+      if (!(await db.module.where('projet_id').equals(projetId).count())) throw new ErreurDroits('Ajoutez au moins un module avant de soumettre')
+      await db.projet.update(projetId, { statut_validation: 'soumise', commentaire_validation: undefined })
+    },
+
+    async validerProjet(projetId, p) {
+      if (!peutValider(p)) throw new ErreurDroits('Seul un admin peut valider un projet')
+      await db.projet.update(projetId, { statut_validation: 'validee', commentaire_validation: undefined, validee_le: maintenant() })
+      await appliquerDerouleProjet(db, projetId)
+    },
+
+    async refuserProjet(projetId, commentaire, p) {
+      if (!peutValider(p)) throw new ErreurDroits('Seul un admin peut refuser un projet')
+      if (!commentaire.trim()) throw new ErreurDroits('Expliquez à l’auteur ce qu’il faut corriger')
+      await db.projet.update(projetId, { statut_validation: 'refusee', commentaire_validation: commentaire.trim() })
+    },
+
+    async supprimerProjet(projetId, p) {
+      const pr = await db.projet.get(projetId)
+      if (!pr || !peutModifierProjet(pr, p)) throw new ErreurDroits('Vous ne pouvez pas modifier ce projet')
+      if ((await db.atelier.toArray()).some((a) => a.projet_id === projetId)) throw new ErreurDroits('Ce projet est utilisé par un atelier : détachez-le d’abord')
+      const modules = await db.module.where('projet_id').equals(projetId).toArray()
+      const cours = await db.cours.where('module_id').anyOf(modules.map((m) => m.id)).toArray()
+      await db.ressource.where('cours_id').anyOf(cours.map((c) => c.id)).delete()
+      await db.cours.bulkDelete(cours.map((c) => c.id))
+      await db.module.bulkDelete(modules.map((m) => m.id))
+      await db.projet.delete(projetId)
+    },
+
+    async deposerFichierCours(coursId, fichier, p) {
+      if (!p.roles.length) throw new ErreurDroits('Réservé au personnel')
+      const chemin = `${coursId}/${Date.now()}-${nomDeFichier(fichier.name)}`
+      await db.fichier.put({ chemin, type: fichier.type, donnees: fichier })
+      return chemin
+    },
+
+    urlFichier: (chemin) => urlFichierLocal(db, chemin),
+
     async structureCamp(campId) {
       const ateliers = await db.atelier.where('camp_id').equals(campId).toArray()
       const resultat: AtelierDuCamp[] = []
@@ -400,7 +537,7 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
         const groupes = (await db.groupe.where('atelier_id').equals(atelier.id).toArray())
           .sort((a, b) => `${a.date} ${a.heure_debut}`.localeCompare(`${b.date} ${b.heure_debut}`))
         resultat.push({
-          atelier, technologie, parties: await partiesDe(db, atelier.id),
+          atelier, technologie, projet: atelier.projet_id ? await resumeProjet(db, atelier.projet_id) : undefined,
           groupes: await Promise.all(groupes.map(async (groupe) => {
             const aff = await db.groupe_formateur.where('groupe_id').equals(groupe.id).toArray()
             const formateurs = (await Promise.all(aff.map(async (a) => {
@@ -434,51 +571,23 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
         const uniques = new Map(formateurs.map((f) => [f.utilisateur_id, f]))
         await db.groupe_formateur.bulkAdd([...uniques.values()].map((f) => ({ id: nouvelId(), groupe_id: groupe.id, ...f })))
       })
-      if (!avant) await appliquerDeroule(db, groupe.id) // un nouveau groupe reçoit le déroulé des parties
+      if (!avant) await appliquerDeroule(db, groupe.id) // un nouveau groupe reçoit le déroulé du projet
     },
 
-    async enregistrerPartie({ partie, ressources }, p) {
-      const atelier = await db.atelier.get(partie.atelier_id)
-      if (!atelier || !estAdminCamp(p, atelier.camp_id)) throw new ErreurDroits('Seul un admin du camp gère les parties')
-      if (!partie.titre_fr.trim()) throw new ErreurDroits('Donnez un titre à la partie')
-      const attendus = [['pretest', partie.fiche_pretest_id], ['quiz', partie.fiche_quiz_id], ['posttest', partie.fiche_posttest_id]] as const
-      for (const [type, id] of attendus) {
-        if (!id) continue
-        const fiche = await db.fiche.get(id)
-        if (fiche?.statut_validation !== 'validee') throw new ErreurDroits('Choisissez des fiches validées par un admin')
-        if (fiche.type !== type) throw new ErreurDroits('Chaque case attend une fiche du bon type (prétest, quiz, post-test)')
-      }
-      const id = partie.id ?? nouvelId()
-      await db.transaction('rw', [db.partie, db.ressource], async () => {
-        await db.partie.put({ ...partie, id, titre_fr: partie.titre_fr.trim(), titre_en: partie.titre_en?.trim() || undefined })
-        await db.ressource.where('partie_id').equals(id).delete()
-        await db.ressource.bulkAdd(ressources
-          .map((r, i) => ({ r, i }))
-          .filter(({ r }) => r.contenu.trim())
-          .map(({ r, i }) => ({ id: nouvelId(), partie_id: id, ordre: i + 1, titre: r.titre.trim() || `Code ${i + 1}`, langage: r.langage?.trim() || undefined, contenu: r.contenu })))
-      })
-      for (const g of await db.groupe.where('atelier_id').equals(partie.atelier_id).toArray()) await appliquerDeroule(db, g.id)
-      return id
-    },
-
-    async supprimerPartie(partieId, p) {
-      const partie = await db.partie.get(partieId)
-      if (!partie) return
-      const atelier = await db.atelier.get(partie.atelier_id)
-      if (!atelier || !estAdminCamp(p, atelier.camp_id)) throw new ErreurDroits('Seul un admin du camp gère les parties')
-      for (const s of await db.session_evaluation.where('partie_id').equals(partieId).toArray()) {
-        if (await db.tentative.where('session_id').equals(s.id).count()) await db.session_evaluation.update(s.id, { partie_id: undefined })
-        else await db.session_evaluation.delete(s.id)
-      }
-      await db.ressource.where('partie_id').equals(partieId).delete()
-      await db.partie.delete(partieId)
+    async rattacherProjet(atelierId, projetId, p) {
+      const atelier = await db.atelier.get(atelierId)
+      if (!atelier || !estAdminCamp(p, atelier.camp_id)) throw new ErreurDroits('Réservé aux admins de ce camp')
+      if (projetId && (await db.projet.get(projetId))?.statut_validation !== 'validee') throw new ErreurDroits('Choisissez un projet validé par un admin')
+      await db.atelier.update(atelierId, { projet_id: projetId })
+      for (const g of await db.groupe.where('atelier_id').equals(atelierId).toArray()) await appliquerDeroule(db, g.id)
     },
 
     async exportResultats(campId, p) {
       if (!estAdminCamp(p, campId)) throw new ErreurDroits('Réservé aux admins de ce camp')
       const lignes: LigneExport[] = []
       for (const atelier of await db.atelier.where('camp_id').equals(campId).toArray()) {
-        const parties = new Map((await db.partie.where('atelier_id').equals(atelier.id).toArray()).map((x) => [x.id, x]))
+        const modules = new Map((await db.module.toArray()).map((x) => [x.id, x]))
+        const cours = new Map((await db.cours.toArray()).map((x) => [x.id, x]))
         for (const groupe of await db.groupe.where('atelier_id').equals(atelier.id).toArray()) {
           const sessions = await db.session_evaluation.where('groupe_id').equals(groupe.id).toArray()
           const fiches = new Map((await db.fiche.bulkGet(sessions.map((s) => s.fiche_id))).filter((f): f is Fiche => !!f).map((f) => [f.id, f]))
@@ -490,10 +599,11 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
               const fiche = fiches.get(s.fiche_id)
               if (!fiche || fiche.type === 'satisfaction') continue
               const t = await db.tentative.where('[session_id+eleve_id]').equals([s.id, eleve.id]).first()
-              const partie = s.partie_id ? parties.get(s.partie_id) : undefined
+              const module = s.module_id ? modules.get(s.module_id) : undefined
               lignes.push({
                 eleve, ecole, atelier: atelier.titre_fr, groupe: groupe.nom, date: groupe.date,
-                partie: partie?.titre_fr, partie_ordre: partie?.ordre, type: fiche.type, fiche: fiche.titre_fr,
+                module: module?.titre_fr, module_ordre: module?.ordre, cours: s.cours_id ? cours.get(s.cours_id)?.titre_fr : undefined,
+                type: fiche.type, fiche: fiche.titre_fr,
                 score: t?.score, score_max: t?.score_max, temps_total_ms: t?.temps_total_ms, statut: t?.statut,
               })
             }

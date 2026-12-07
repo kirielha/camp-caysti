@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { staff } from '../data'
 import type { ResumeFiche } from '../data/staffRepository'
+import type { ResumeProjet } from '../types'
 import { peutValider } from '../lib/droits'
 import { useStaff } from './contexteStaff'
 import { libelleType } from './libelles'
@@ -9,9 +10,12 @@ import { libelleType } from './libelles'
 export function ValidationFiches() {
   const { moi } = useStaff()
   const [fiches, setFiches] = useState<ResumeFiche[]>()
+  const [projets, setProjets] = useState<ResumeProjet[]>([])
 
   useEffect(() => {
-    if (moi) staff.fichesVisibles(moi).then((f) => setFiches(f.filter((x) => x.fiche.statut_validation === 'soumise')))
+    if (!moi) return
+    staff.fichesVisibles(moi).then((f) => setFiches(f.filter((x) => x.fiche.statut_validation === 'soumise')))
+    staff.projets(moi).then((p) => setProjets(p.filter((x) => x.projet.statut_validation === 'soumise')))
   }, [moi])
 
   if (!moi) return null
@@ -19,7 +23,24 @@ export function ValidationFiches() {
 
   return (
     <section>
-      <h1 className="titre-l">Fiches à valider</h1>
+      <h1 className="titre-l">À valider</h1>
+      {projets.length > 0 && (
+        <>
+          <h2 className="titre-m">Projets ({projets.length})</h2>
+          <ul className="liste-validation">
+            {projets.map((p) => (
+              <li key={p.projet.id}>
+                <Link to={`/formateur/projets/${p.projet.id}`} className="carte-validation">
+                  <span className="etiquette-type etiquette-cours">Projet</span>
+                  <span className="carte-validation-titre">{p.projet.titre_fr}</span>
+                  <span className="aide">{p.nb_modules} module(s), {p.nb_cours} cours, par {p.auteur}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <h2 className="titre-m">Fiches</h2>
+        </>
+      )}
       <p className="aide">
         Une fiche validée devient officielle : tous les formateurs peuvent la programmer, dans tous les camps.
         Ouvrez une fiche pour la relire, puis validez-la ou renvoyez-la avec une remarque.

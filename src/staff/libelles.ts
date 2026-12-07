@@ -11,3 +11,9 @@ export const libelleValidation: Record<Fiche['statut_validation'], string> = {
 
 export const jourCourt = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+
+export const libelleValidationProjet: Record<Fiche['statut_validation'], string> = {
+  brouillon: 'Brouillon', soumise: 'En attente de validation', validee: 'Validé', refusee: 'À corriger',
+}
+
+export const libelleDepot = { photo: 'Photo', video: 'Vidéo', lien: 'Lien', fichier: 'Fichier', code: 'Code' } as const

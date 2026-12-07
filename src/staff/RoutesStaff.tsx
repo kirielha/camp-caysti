@@ -3,8 +3,10 @@
 import { Route, Routes } from 'react-router-dom'
 import { AnimationDirect } from './AnimationDirect'
 import { BanqueFiches } from './BanqueFiches'
+import { BanqueProjets } from './BanqueProjets'
 import { ConnexionStaff } from './ConnexionStaff'
 import { EditeurFiche } from './EditeurFiche'
+import { EditeurProjet } from './EditeurProjet'
 import { GestionCamp } from './GestionCamp'
 import { GestionPersonnel } from './GestionPersonnel'
 import { MesGroupes } from './MesGroupes'
@@ -25,6 +27,9 @@ export default function RoutesStaff() {
         <Route path="fiches" element={<BanqueFiches />} />
         <Route path="fiches/nouvelle" element={<EditeurFiche />} />
         <Route path="fiches/:ficheId" element={<EditeurFiche />} />
+        <Route path="projets" element={<BanqueProjets />} />
+        <Route path="projets/nouveau" element={<EditeurProjet />} />
+        <Route path="projets/:projetId" element={<EditeurProjet />} />
         <Route path="validation" element={<ValidationFiches />} />
         <Route path="camp" element={<GestionCamp />} />
         <Route path="personnel" element={<GestionPersonnel />} />

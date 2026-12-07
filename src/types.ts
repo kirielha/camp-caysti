@@ -42,33 +42,121 @@ export interface Atelier {
   titre_fr: string
   titre_en?: string
   image?: string
+  /** Projet de la bibliothèque suivi par cet atelier. */
+  projet_id?: string
 }
 
-/** Partie d'un atelier (ex. « IoT » puis « Programmation »), avec son prétest, son quiz et son post-test. */
-export interface Partie {
+export type StatutValidation = 'brouillon' | 'soumise' | 'validee' | 'refusee'
+
+/** Ce qu'un élève peut déposer comme projet de démo dans un module. */
+export type TypeDepot = 'photo' | 'video' | 'lien' | 'fichier' | 'code'
+
+/**
+ * Projet (ex. « Distributeur de jus connecté ») : contenu réutilisable d'un camp à l'autre,
+ * créé par un formateur et validé par un admin. Se compose de modules, eux-mêmes faits de cours.
+ */
+export interface Projet {
   id: string
-  atelier_id: string
+  titre_fr: string
+  titre_en?: string
+  description_fr?: string
+  description_en?: string
+  technologie_id?: string
+  statut_validation: StatutValidation
+  commentaire_validation?: string
+  auteur_id?: string
+  validee_le?: string
+}
+
+/** Module d'un projet (ex. IoT, Programmation) : prétest, quiz, post-test, dépôt du projet de démo. */
+export interface ModuleProjet {
+  id: string
+  projet_id: string
   ordre: number
   titre_fr: string
   titre_en?: string
+  objectif_fr?: string
+  objectif_en?: string
   fiche_pretest_id?: string
   fiche_quiz_id?: string
   fiche_posttest_id?: string
+  depot_types: TypeDepot[]
+  depot_consigne_fr?: string
+  depot_consigne_en?: string
+  depot_obligatoire: boolean
+  depot_max: number
 }
 
-/** Code source ou texte à copier, rattaché à une partie. */
+/** Nœud d'une carte mentale : un titre et ses branches. */
+export interface NoeudCarte {
+  titre: string
+  enfants?: NoeudCarte[]
+}
+
+/** Carte d'apprentissage recto-verso. */
+export interface CarteApprentissage {
+  recto: string
+  verso: string
+}
+
+/** Cours d'un module : PDF, code à copier, quiz noté facultatif, contenus générés puis relus. */
+export interface Cours {
+  id: string
+  module_id: string
+  ordre: number
+  titre_fr: string
+  titre_en?: string
+  resume_fr?: string
+  resume_en?: string
+  /** Chemin du PDF dans le stockage (absent des listes envoyées aux élèves). */
+  pdf?: string
+  fiche_quiz_id?: string
+  carte_mentale?: NoeudCarte
+  cartes?: CarteApprentissage[]
+  a_pdf?: boolean
+  a_carte_mentale?: boolean
+  nb_cartes?: number
+  ressources: Ressource[]
+}
+
+/** Code source ou texte à copier, rattaché à un cours. */
 export interface Ressource {
   id: string
-  partie_id: string
+  cours_id: string
   ordre: number
   titre: string
   langage?: string
   contenu: string
 }
 
-export interface PartieAvecRessources {
-  partie: Partie
-  ressources: Ressource[]
+export interface ModuleAvecCours {
+  module: ModuleProjet
+  cours: Cours[]
+}
+
+export interface ResumeProjet {
+  projet: Projet
+  auteur: string
+  technologie?: Technologie
+  nb_modules: number
+  nb_cours: number
+  nb_ateliers: number
+}
+
+export interface ProjetComplet extends ResumeProjet {
+  modules: ModuleAvecCours[]
+}
+
+/** Titre d'un projet, tel que l'élève et le coach le voient. */
+export interface TitreProjet {
+  id: string
+  titre_fr: string
+  titre_en?: string
+}
+
+export interface CoursPourEleve {
+  cours: Cours
+  module: ModuleProjet
 }
 
 export interface Groupe {
@@ -191,7 +279,7 @@ export interface Fiche {
   technologie_id?: string
   mode_correction: ModeCorrection
   visibilite: 'privee' | 'partagee' | 'officielle'
-  statut_validation: 'brouillon' | 'soumise' | 'validee' | 'refusee'
+  statut_validation: StatutValidation
   fiche_jumelle_id?: string
   auteur_id: string
   version: number
@@ -238,8 +326,10 @@ export interface SessionEvaluation {
   id: string
   fiche_id: string
   groupe_id: string
-  /** Partie de l'atelier à laquelle appartient l'activité (aucune : activité générale). */
-  partie_id?: string
+  /** Module du projet auquel appartient l'activité (aucun : activité générale). */
+  module_id?: string
+  /** Cours dont c'est le quiz (aucun : activité du module). */
+  cours_id?: string
   mode: ModeSession
   mode_correction: ModeCorrection
   statut: StatutSession
@@ -309,8 +399,9 @@ export interface AtelierPourEleve {
   atelier: Atelier
   groupe: Groupe
   technologie: Technologie
-  /** Ressources vides tant que l'atelier n'a pas démarré. */
-  parties?: PartieAvecRessources[]
+  projet?: TitreProjet
+  /** Structure du projet ; le contenu des cours se charge à part, une fois l'atelier démarré. */
+  modules?: ModuleAvecCours[]
   activites: SessionPourEleve[]
 }
 
@@ -356,7 +447,8 @@ export interface ActiviteDuGroupe {
 export interface DetailGroupe extends GroupePourFormateur {
   formateurs: { utilisateur: Utilisateur; role: 'principal' | 'secondaire' }[]
   eleves: Eleve[]
-  parties?: PartieAvecRessources[]
+  projet?: TitreProjet
+  modules?: ModuleAvecCours[]
   activites: ActiviteDuGroupe[]
 }
 
@@ -379,7 +471,7 @@ export interface EleveDuCamp {
 export interface AtelierDuCamp {
   atelier: Atelier
   technologie: Technologie
-  parties?: PartieAvecRessources[]
+  projet?: ResumeProjet
   groupes: { groupe: Groupe; formateurs: { utilisateur: Utilisateur; role: 'principal' | 'secondaire' }[]; nb_eleves: number }[]
 }
 
@@ -390,8 +482,10 @@ export interface LigneExport {
   atelier: string
   groupe: string
   date: string
-  partie?: string
-  partie_ordre?: number
+  module?: string
+  module_ordre?: number
+  /** Quiz d'un cours : titre du cours. */
+  cours?: string
   type: 'pretest' | 'quiz' | 'posttest'
   fiche: string
   score?: number

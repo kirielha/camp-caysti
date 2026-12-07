@@ -5,7 +5,7 @@ import { nouvelId } from '../lib/ids'
 import type { AtelierPourEleve, Eleve, Langue, Progression, QuestionAvecChoix, Reponse, SessionPourEleve, Tentative } from '../types'
 import type { BaseCamp } from './db'
 import { ErreurMetier, type Repository } from './repository'
-import { comparerActivites, ordreDesParties, partiesDe } from './localParties'
+import { comparateurDeroule, coursComplet, modulesDe, urlFichierLocal } from './localProjets'
 
 const maintenant = () => new Date().toISOString()
 /** Ordre des activités dans un atelier : prétest, quiz, post-test, avis. */
@@ -81,9 +81,13 @@ export function creerRepositoryLocal(db: BaseCamp): Repository {
               return d
             }),
           )
-          activites.sort(comparerActivites(await ordreDesParties(db, atelier.id)))
-          const parties = await partiesDe(db, atelier.id, groupe.statut !== 'a_venir')
-          return { atelier, groupe, technologie, parties, activites }
+          activites.sort(await comparateurDeroule(db))
+          const projet = atelier.projet_id ? await db.projet.get(atelier.projet_id) : undefined
+          const modules = await modulesDe(db, atelier.projet_id, false)
+          return {
+            atelier, groupe, technologie, modules, activites,
+            projet: projet && { id: projet.id, titre_fr: projet.titre_fr, titre_en: projet.titre_en },
+          }
         }),
       )
       return resultats
@@ -95,12 +99,31 @@ export function creerRepositoryLocal(db: BaseCamp): Repository {
       return (await repo.ateliersPourEleve(eleveId)).flatMap((a) => a.activites)
     },
 
+    async coursPourEleve(eleveId, coursId) {
+      const cours = await db.cours.get(coursId)
+      const module = cours && await db.module.get(cours.module_id)
+      if (!cours || !module) throw new ErreurMetier('atelier_inactif')
+      const inscriptions = await db.inscription.where('eleve_id').equals(eleveId).toArray()
+      let autorise = false
+      for (const i of inscriptions) {
+        const groupe = await db.groupe.get(i.groupe_id)
+        const atelier = groupe && await db.atelier.get(groupe.atelier_id)
+        if (groupe && groupe.statut !== 'a_venir' && atelier?.projet_id === module.projet_id) autorise = true
+      }
+      if (!autorise) throw new ErreurMetier('atelier_inactif')
+      return { cours: await coursComplet(db, cours, true), module }
+    },
+
+    async urlFichier(chemin) {
+      return urlFichierLocal(db, chemin)
+    },
+
     async progression(sessionId, eleveId) {
       const session = await db.session_evaluation.get(sessionId)
       if (!session) return {}
       // pré et post-tests du même groupe (donc du même atelier)
       const duGroupe = (await db.session_evaluation.where('groupe_id').equals(session.groupe_id).toArray())
-        .filter((s) => (s.partie_id ?? '') === (session.partie_id ?? '')) // même partie de l'atelier
+        .filter((s) => (s.module_id ?? '') === (session.module_id ?? '') && !s.cours_id) // prétest et post-test du même module
       const resultat: Progression = {}
       for (const s of duGroupe) {
         const fiche = await db.fiche.get(s.fiche_id)

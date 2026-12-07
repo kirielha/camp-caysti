@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { repo } from '../../data'
 import { useCamp } from '../../contexte'
 import { traduire } from '../../i18n/textes'
-import { BlocCode } from '../../components/BlocCode'
-import type { AtelierPourEleve, PartieAvecRessources, SessionPourEleve } from '../../types'
+import type { AtelierPourEleve, Cours, ModuleAvecCours, SessionPourEleve } from '../../types'
 
 type AtelierAffiche = AtelierPourEleve & { nbQuestions: Record<string, number> }
 
@@ -78,20 +77,22 @@ function BlocAtelier({ a }: { a: AtelierAffiche }) {
       {statut === 'a_venir' && <p className="atelier-message">{t.atelierPasCommence(a.groupe.heure_debut)}</p>}
       {statut === 'termine' && <p className="atelier-message">{t.atelierTermine}</p>}
 
-      {a.activites.length === 0 && !a.parties?.length ? (
+      {a.projet && <p className="atelier-projet">{traduire(a.projet, 'titre', langue)}</p>}
+
+      {a.activites.length === 0 && !a.modules?.length ? (
         <p className="aide atelier-vide">{t.aucuneActivite}</p>
       ) : (
         <>
-          {(a.parties ?? []).map((p, i) => (
-            <SectionPartie key={p.partie.id} p={p} numero={i + 1} a={a}
-              activites={a.activites.filter((s) => s.session.partie_id === p.partie.id)} />
+          {(a.modules ?? []).map((m, i) => (
+            <SectionModule key={m.module.id} m={m} numero={i + 1} a={a}
+              activites={a.activites.filter((s) => s.session.module_id === m.module.id)} />
           ))}
-          {sansPartie(a).length > 0 && (
+          {horsModule(a).length > 0 && (
             <section className="partie">
-              {(a.parties ?? []).length > 0 && <h3 className="partie-titre">{t.autresActivites}</h3>}
-              <Progression activites={sansPartie(a)} />
+              {(a.modules ?? []).length > 0 && <h3 className="partie-titre">{t.autresActivites}</h3>}
+              <Progression activites={horsModule(a)} />
               <ul className="activites">
-                {sansPartie(a).map((s) => <Activite key={s.session.id} s={s} a={a} nb={a.nbQuestions[s.session.id] ?? 0} />)}
+                {horsModule(a).map((s) => <Activite key={s.session.id} s={s} a={a} nb={a.nbQuestions[s.session.id] ?? 0} />)}
               </ul>
             </section>
           )}
@@ -101,29 +102,66 @@ function BlocAtelier({ a }: { a: AtelierAffiche }) {
   )
 }
 
-const sansPartie = (a: AtelierPourEleve) => {
-  const ids = new Set((a.parties ?? []).map((p) => p.partie.id))
-  return a.activites.filter((s) => !s.session.partie_id || !ids.has(s.session.partie_id))
+const horsModule = (a: AtelierPourEleve) => {
+  const ids = new Set((a.modules ?? []).map((m) => m.module.id))
+  return a.activites.filter((s) => !s.session.module_id || !ids.has(s.session.module_id))
 }
 
-function SectionPartie({ p, numero, a, activites }: { p: PartieAvecRessources; numero: number; a: AtelierAffiche; activites: SessionPourEleve[] }) {
+/**
+ * Un module : son prétest, puis ses cours (chacun suivi de son quiz), puis le quiz et le post-test du module.
+ * Les activités arrivent déjà dans l'ordre du déroulé.
+ */
+function SectionModule({ m, numero, a, activites }: { m: ModuleAvecCours; numero: number; a: AtelierAffiche; activites: SessionPourEleve[] }) {
   const { langue, t } = useCamp()
+  const duModule = activites.filter((s) => !s.session.cours_id)
+  const avant = duModule.filter((s) => s.fiche.type === 'pretest')
+  const apres = duModule.filter((s) => s.fiche.type !== 'pretest')
+  const objectif = traduire(m.module, 'objectif', langue)
+  const ligne = (s: SessionPourEleve) => <Activite key={s.session.id} s={s} a={a} nb={a.nbQuestions[s.session.id] ?? 0} />
+
   return (
     <section className="partie">
-      <h3 className="partie-titre"><span className="partie-numero">{t.partie(numero)}</span> {traduire(p.partie, 'titre', langue)}</h3>
-      <Progression activites={activites} />
-      {activites.length > 0 && (
-        <ul className="activites">
-          {activites.map((s) => <Activite key={s.session.id} s={s} a={a} nb={a.nbQuestions[s.session.id] ?? 0} />)}
-        </ul>
-      )}
-      {p.ressources.length > 0 && (
-        <div className="ressources">
-          <p className="ressources-titre">{t.aCopier}</p>
-          {p.ressources.map((r) => <BlocCode key={r.id} r={r} libelles={t} />)}
-        </div>
-      )}
+      <h3 className="partie-titre"><span className="partie-numero">{t.module(numero)}</span> {traduire(m.module, 'titre', langue)}</h3>
+      {objectif && <p className="module-objectif"><strong>{t.objectif} :</strong> {objectif}</p>}
+      <Progression activites={duModule} />
+      <ul className="activites">
+        {avant.map(ligne)}
+        {m.cours.map((c, k) => (
+          <CarteCours key={c.id} c={c} numero={t.coursN(numero, k + 1)} a={a}>
+            {activites.filter((s) => s.session.cours_id === c.id).map(ligne)}
+          </CarteCours>
+        ))}
+        {apres.map(ligne)}
+      </ul>
     </section>
+  )
+}
+
+function CarteCours({ c, numero, a, children }: { c: Cours; numero: string; a: AtelierAffiche; children: ReactNode }) {
+  const { langue, t } = useCamp()
+  const ouvert = a.groupe.statut !== 'a_venir'
+  const contenus = [
+    c.a_pdf && t.contenuPdf, c.a_carte_mentale && t.contenuCarte, (c.nb_cartes ?? 0) > 0 && t.contenuCartes,
+  ].filter(Boolean) as string[]
+  return (
+    <>
+      <li className={`cours-carte${ouvert ? '' : ' activite-bloquee'}`}>
+        <div className="activite-texte">
+          <p className="activite-meta"><span className="etiquette-type etiquette-cours">{numero}</span></p>
+          <h3>{traduire(c, 'titre', langue)}</h3>
+          {contenus.length > 0 && <p className="aide">{contenus.join(' · ')}</p>}
+        </div>
+        {ouvert ? (
+          <Link className="bouton" to={`/eleve/cours/${c.id}`}>{t.ouvrirCours}</Link>
+        ) : (
+          <div className="activite-actions">
+            <button type="button" className="bouton" disabled aria-describedby={`cours-${c.id}`}>{t.ouvrirCours}</button>
+            <span id={`cours-${c.id}`} className="activite-blocage">{t.coursPasOuvert}</span>
+          </div>
+        )}
+      </li>
+      {children}
+    </>
   )
 }
 
@@ -178,7 +216,7 @@ function Activite({ s, a, nb }: { s: SessionPourEleve; a: AtelierAffiche; nb: nu
   )
 }
 
-/** Bandeau de progression d'une partie, affiché dès que prétest et post-test sont passés. */
+/** Bandeau de progression d'un module, affiché dès que prétest et post-test sont passés. */
 function Progression({ activites }: { activites: SessionPourEleve[] }) {
   const { t } = useCamp()
   const res = (type: 'pretest' | 'posttest') => {

@@ -39,9 +39,13 @@ export function PilotageGroupe() {
     try { await action(); await charger() } catch (e) { setErreur(e instanceof ErreurDroits ? e.message : 'L’action a échoué. Réessayez.') }
   }
 
-  const idsParties = new Set((d.parties ?? []).map((p) => p.partie.id))
-  const autres = d.activites.filter((a) => !a.session.partie_id || !idsParties.has(a.session.partie_id))
-  const deja = new Set(d.activites.map((a) => `${a.fiche.id}|${a.session.partie_id ?? ''}`))
+  const modules = d.modules ?? []
+  const idsModules = new Set(modules.map((m) => m.module.id))
+  const autres = d.activites.filter((a) => !a.session.module_id || !idsModules.has(a.session.module_id))
+  const deja = new Set(d.activites.map((a) => `${a.fiche.id}|${a.session.module_id ?? ''}`))
+  const ligne = (a: ActiviteDuGroupe) => (
+    <LigneActivite key={a.session.id} a={a} nbEleves={d.nb_eleves} atelierEnCours={d.groupe.statut === 'en_cours'} agir={agir} />
+  )
   const programmables = fiches
     .filter((f) => peutProgrammer(f.fiche, moi) && f.nb_questions > 0)
     .sort((a, b) => Number(b.fiche.technologie_id === d.technologie.id) - Number(a.fiche.technologie_id === d.technologie.id))
@@ -97,34 +101,41 @@ export function PilotageGroupe() {
 
       <h2 className="titre-m">Activités</h2>
       {d.activites.length === 0 && <p className="vide">Aucune activité programmée. Ajoutez une fiche ci-dessous.</p>}
-      {(d.parties ?? []).map((p, i) => {
-        const liste = d.activites.filter((a) => a.session.partie_id === p.partie.id)
+      {d.projet && <p className="aide">Projet suivi : <strong>{d.projet.titre_fr}</strong>. Ouvrez chaque activité au moment où le groupe arrive au module.</p>}
+      {modules.map((m, i) => {
+        const duModule = d.activites.filter((a) => a.session.module_id === m.module.id)
+        const sansCours = duModule.filter((a) => !a.session.cours_id)
         return (
-          <section key={p.partie.id} className="partie-staff">
-            <h3 className="titre-partie-staff">Partie {i + 1} : {p.partie.titre_fr}</h3>
-            {liste.length === 0 && <p className="aide">Aucune fiche pour cette partie.</p>}
+          <section key={m.module.id} className="partie-staff">
+            <h3 className="titre-partie-staff">Module {i + 1} : {m.module.titre_fr}</h3>
+            {duModule.length === 0 && <p className="aide">Aucune fiche validée pour ce module.</p>}
             <ul className="liste-activites-staff">
-              {liste.map((a) => (
-                <LigneActivite key={a.session.id} a={a} nbEleves={d.nb_eleves} atelierEnCours={d.groupe.statut === 'en_cours'} agir={agir} />
-              ))}
+              {sansCours.filter((a) => a.fiche.type === 'pretest').map(ligne)}
             </ul>
-            {p.ressources.length > 0 && (
-              <details className="ressources">
-                <summary>Code à copier, vu par les élèves ({p.ressources.length})</summary>
-                {p.ressources.map((r) => <BlocCode key={r.id} r={r} libelles={{ copier: 'Copier', copie: 'Copié !', copieImpossible: 'Sélectionnez le texte et copiez-le' }} />)}
-              </details>
-            )}
+            {m.cours.map((c, k) => (
+              <div key={c.id} className="cours-staff">
+                <p className="cours-staff-titre">Cours {i + 1}.{k + 1} : {c.titre_fr}
+                  <span className="aide">{[c.pdf && 'PDF', c.ressources.length && `${c.ressources.length} code(s)`].filter(Boolean).join(' · ')}</span>
+                </p>
+                <ul className="liste-activites-staff">{duModule.filter((a) => a.session.cours_id === c.id).map(ligne)}</ul>
+                {c.ressources.length > 0 && (
+                  <details className="ressources">
+                    <summary>Code à copier, vu par les élèves ({c.ressources.length})</summary>
+                    {c.ressources.map((r) => <BlocCode key={r.id} r={r} libelles={{ copier: 'Copier', copie: 'Copié !', copieImpossible: 'Sélectionnez le texte et copiez-le' }} />)}
+                  </details>
+                )}
+              </div>
+            ))}
+            <ul className="liste-activites-staff">
+              {sansCours.filter((a) => a.fiche.type !== 'pretest').map(ligne)}
+            </ul>
           </section>
         )
       })}
       {autres.length > 0 && (
         <>
-          {(d.parties ?? []).length > 0 && <h3 className="titre-partie-staff">Autres activités</h3>}
-          <ul className="liste-activites-staff">
-            {autres.map((a) => (
-              <LigneActivite key={a.session.id} a={a} nbEleves={d.nb_eleves} atelierEnCours={d.groupe.statut === 'en_cours'} agir={agir} />
-            ))}
-          </ul>
+          {modules.length > 0 && <h3 className="titre-partie-staff">Autres activités</h3>}
+          <ul className="liste-activites-staff">{autres.map(ligne)}</ul>
         </>
       )}
 
@@ -134,10 +145,10 @@ export function PilotageGroupe() {
           e.preventDefault()
           const donnees = new FormData(e.currentTarget)
           const ficheId = donnees.get('fiche') as string
-          const partieId = (donnees.get('partie') as string) || undefined
+          const moduleId = (donnees.get('module') as string) || undefined
           if (!ficheId) return
-          if (deja.has(`${ficheId}|${partieId ?? ''}`)) { setErreur('Cette fiche est déjà programmée dans cette partie.'); return }
-          void agir(() => staff.ajouterActivite(d.groupe.id, ficheId, moi, partieId))
+          if (deja.has(`${ficheId}|${moduleId ?? ''}`)) { setErreur('Cette fiche est déjà programmée dans ce module.'); return }
+          void agir(() => staff.ajouterActivite(d.groupe.id, ficheId, moi, moduleId))
           e.currentTarget.reset()
         }}
       >
@@ -151,10 +162,10 @@ export function PilotageGroupe() {
               </option>
             ))}
           </select>
-          {(d.parties ?? []).length > 0 && (
-            <select name="partie" defaultValue={d.parties?.[0]?.partie.id} aria-label="Partie">
-              {d.parties?.map((p, i) => <option key={p.partie.id} value={p.partie.id}>Partie {i + 1} : {p.partie.titre_fr}</option>)}
-              <option value="">Hors partie</option>
+          {modules.length > 0 && (
+            <select name="module" defaultValue={modules[0].module.id} aria-label="Module">
+              {modules.map((m, i) => <option key={m.module.id} value={m.module.id}>Module {i + 1} : {m.module.titre_fr}</option>)}
+              <option value="">Hors module</option>
             </select>
           )}
           <button className="bouton">Ajouter</button>

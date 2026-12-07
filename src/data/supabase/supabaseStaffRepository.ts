@@ -4,7 +4,8 @@
 
 import type { Personnel } from '../../types'
 import type { StaffRepository } from '../staffRepository'
-import { appeler, clientPersonnel } from './client'
+import { nomDeFichier } from '../../lib/fichiers'
+import { appeler, clientPersonnel, traduireErreur, urlPublique } from './client'
 import { etatPilote, surveiller } from './supabaseRepository'
 
 export function creerStaffRepositorySupabase(): StaffRepository {
@@ -30,7 +31,7 @@ export function creerStaffRepositorySupabase(): StaffRepository {
     changerAffichageClassement: (sessionId, affiche) => rpc('changer_affichage_classement', { p_session: sessionId, p_affiche: affiche }),
     changerModeSession: (sessionId, mode) => rpc('changer_mode_session', { p_session: sessionId, p_mode: mode }),
     piloter: (sessionId, action) => rpc('piloter', { p_session: sessionId, p_action: action }),
-    ajouterActivite: (groupeId, ficheId, _p, partieId) => rpc('ajouter_activite', { p_groupe: groupeId, p_fiche: ficheId, p_partie: partieId ?? null }),
+    ajouterActivite: (groupeId, ficheId, _p, moduleId) => rpc('ajouter_activite', { p_groupe: groupeId, p_fiche: ficheId, p_module: moduleId ?? null }),
     retirerActivite: (sessionId) => rpc('retirer_activite', { p_session: sessionId }),
 
     // ---------- Fiches
@@ -43,10 +44,25 @@ export function creerStaffRepositorySupabase(): StaffRepository {
     refuserFiche: (ficheId, commentaire) => rpc('refuser_fiche', { p_fiche: ficheId, p_commentaire: commentaire }),
     supprimerFiche: (ficheId) => rpc('supprimer_fiche', { p_fiche: ficheId }),
 
+    // ---------- Projets
+    projets: () => rpc('projets'),
+    chargerProjet: (projetId) => rpc('charger_projet', { p_projet: projetId }),
+    enregistrerProjet: (saisie) => rpc('enregistrer_projet', { p: saisie }),
+    soumettreProjet: (projetId) => rpc('soumettre_projet', { p_projet: projetId }),
+    validerProjet: (projetId) => rpc('valider_projet', { p_projet: projetId }),
+    refuserProjet: (projetId, commentaire) => rpc('refuser_projet', { p_projet: projetId, p_commentaire: commentaire }),
+    supprimerProjet: (projetId) => rpc('supprimer_projet', { p_projet: projetId }),
+    async deposerFichierCours(coursId, fichier) {
+      const chemin = `${coursId}/${Date.now()}-${nomDeFichier(fichier.name)}`
+      const { error } = await c().storage.from('cours').upload(chemin, fichier, { contentType: fichier.type || undefined, upsert: false })
+      if (error) throw traduireErreur(error)
+      return chemin
+    },
+    urlFichier: async (chemin) => urlPublique(c(), chemin),
+
     // ---------- Camp
     structureCamp: (campId) => rpc('structure_camp', { p_camp: campId }),
-    enregistrerPartie: (saisie) => rpc('enregistrer_partie', { p: saisie }),
-    supprimerPartie: (partieId) => rpc('supprimer_partie', { p_partie: partieId }),
+    rattacherProjet: (atelierId, projetId) => rpc('rattacher_projet', { p_atelier: atelierId, p_projet: projetId ?? null }),
     exportResultats: (campId) => rpc('export_resultats', { p_camp: campId }),
     enregistrerAtelier: (atelier) => rpc('enregistrer_atelier', { p: atelier }),
     enregistrerGroupe: (groupe, formateurs) => rpc('enregistrer_groupe', { p_groupe: groupe, p_formateurs: formateurs }),

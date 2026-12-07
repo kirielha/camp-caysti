@@ -4,9 +4,19 @@
 
 import Dexie, { type Table } from 'dexie'
 import type {
-  Atelier, AttributionRole, Camp, Choix, Competence, Eleve, Fiche, FicheQuestion, Groupe, GroupeFormateur,
-  Ecole, EleveTuteur, Inscription, LangueParlee, LotImport, ParticipantSession, Partie, Question, Ressource, Reponse, SessionEvaluation, Technologie, Tentative, Tuteur, Utilisateur,
+  Atelier, AttributionRole, Camp, Choix, Competence, Cours, Eleve, Fiche, FicheQuestion, Groupe, GroupeFormateur, ModuleProjet, Projet,
+  Ecole, EleveTuteur, Inscription, LangueParlee, LotImport, ParticipantSession, Question, Ressource, Reponse, SessionEvaluation, Technologie, Tentative, Tuteur, Utilisateur,
 } from '../types'
+
+/** Cours tel qu'il est stocké : sans ses ressources ni les champs calculés. */
+export type CoursStocke = Omit<Cours, 'ressources' | 'a_pdf' | 'a_carte_mentale' | 'nb_cartes'>
+
+/** Fichier déposé (PDF de cours…) en mode démo : gardé dans le navigateur. */
+export interface FichierLocal {
+  chemin: string
+  type: string
+  donnees: Blob
+}
 
 export class BaseCamp extends Dexie {
   camp!: Table<Camp, string>
@@ -32,8 +42,11 @@ export class BaseCamp extends Dexie {
   eleve_tuteur!: Table<EleveTuteur, [string, string]>
   lot_import!: Table<LotImport, string>
   participant_session!: Table<ParticipantSession, [string, string]>
-  partie!: Table<Partie, string>
   ressource!: Table<Ressource, string>
+  projet!: Table<Projet, string>
+  module!: Table<ModuleProjet, string>
+  cours!: Table<CoursStocke, string>
+  fichier!: Table<FichierLocal, string>
 
   constructor(nom = 'camp-caysti') {
     super(nom)
@@ -78,6 +91,17 @@ export class BaseCamp extends Dexie {
       partie: 'id, atelier_id',
       ressource: 'id, partie_id',
       session_evaluation: 'id, groupe_id, fiche_id, statut, partie_id',
+    })
+    // v6 : bibliothèque de projets (projet → modules → cours) ; les parties disparaissent
+    // (les données de démo sont recréées par le seed, version 7)
+    this.version(6).stores({
+      partie: null,
+      ressource: 'id, cours_id',
+      projet: 'id, statut_validation',
+      module: 'id, projet_id',
+      cours: 'id, module_id',
+      fichier: 'chemin',
+      session_evaluation: 'id, groupe_id, fiche_id, statut, module_id, cours_id',
     })
   }
 }

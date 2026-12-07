@@ -2,10 +2,10 @@
 // (supabase/migrations/0005_api.sql) qui vérifie les droits et fait la notation.
 
 import { nouvelId } from '../../lib/ids'
-import type { AtelierPourEleve, EtatPilote, Reponse } from '../../types'
+import type { AtelierPourEleve, CoursPourEleve, EtatPilote, Reponse } from '../../types'
 import { ErreurMetier, type Repository } from '../repository'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { appeler, assurerSessionEleve, clientEleve, clientPersonnel } from './client'
+import { appeler, assurerSessionEleve, clientEleve, clientPersonnel, urlPublique } from './client'
 import { enAttente, mettreEnAttente, vider, type ReponseEnAttente } from './fileReponses'
 
 const RAFRAICHISSEMENT_MS = 4000
@@ -58,6 +58,9 @@ export function creerRepositorySupabase(): Repository {
     async ateliersPourEleve() {
       return rpc<AtelierPourEleve[]>('ateliers_eleve')
     },
+
+    coursPourEleve: (_eleveId, coursId) => rpc<CoursPourEleve>('cours_eleve', { p_cours: coursId }),
+    urlFichier: async (chemin) => urlPublique(c(), chemin),
 
     async sessionsPourEleve() {
       return (await repo.ateliersPourEleve('')).flatMap((a) => a.activites)

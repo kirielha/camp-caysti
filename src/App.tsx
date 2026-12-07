@@ -4,6 +4,7 @@ import { Entete } from './components/Entete'
 import { useCamp } from './contexte'
 import { Accueil } from './pages/eleve/Accueil'
 import { Connexion } from './pages/eleve/Connexion'
+import { PageCours } from './pages/eleve/PageCours'
 import { Passation } from './pages/eleve/Passation'
 import { Resultat } from './pages/eleve/Resultat'
 
@@ -28,6 +29,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Connexion />} />
           <Route path="/eleve" element={<Protege><Accueil /></Protege>} />
+          <Route path="/eleve/cours/:coursId" element={<Protege><PageCours /></Protege>} />
           <Route path="/eleve/session/:sessionId" element={<Protege><Passation /></Protege>} />
           <Route path="/eleve/session/:sessionId/resultat" element={<Protege><Resultat /></Protege>} />
           <Route path="/formateur/*" element={<Suspense fallback={<p className="aide">Chargement…</p>}><RoutesStaff /></Suspense>} />

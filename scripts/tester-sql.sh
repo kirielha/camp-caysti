@@ -13,6 +13,12 @@ trap '"$BIN/pg_ctl" -D "$DIR/data" stop -m fast >/dev/null 2>&1 || true; rm -rf 
 for i in $(seq 1 30); do "$BIN/pg_isready" -h "$DIR" -p "$PORT" >/dev/null 2>&1 && break; sleep 0.2; done
 PSQL=("$BIN/psql" -h "$DIR" -p "$PORT" -U postgres -v ON_ERROR_STOP=1 -q -X)
 "${PSQL[@]}" -f supabase/tests/00_simulation_supabase.sql
-for f in supabase/migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
+# avant_<migration>.sql / apres_<migration>.sql : données et vérifications d'une reprise de données
+for f in supabase/migrations/*.sql; do
+  b=$(basename "$f")
+  [ -f "supabase/tests/reprise/avant_$b" ] && "${PSQL[@]}" -f "supabase/tests/reprise/avant_$b"
+  "${PSQL[@]}" -f "$f"
+  [ -f "supabase/tests/reprise/apres_$b" ] && "${PSQL[@]}" -f "supabase/tests/reprise/apres_$b" 2>&1 | sed 's/^psql:[^:]*:[0-9]*: //'
+done
 "${PSQL[@]}" -f supabase/tests/01_outils.sql
 cat supabase/tests/[1-9]*.sql | "${PSQL[@]}" -f - 2>&1 | sed 's/^psql:[^:]*:[0-9]*: //'

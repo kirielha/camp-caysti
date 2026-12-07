@@ -32,7 +32,7 @@ const ID = {
 export const CODES_DEMO = ['AMA234', 'YAW567', 'KEM789']
 
 /** À incrémenter à chaque changement des données de démo : les navigateurs les rechargent alors. */
-const VERSION_DEMO = '6'
+const VERSION_DEMO = '7'
 const CLE_VERSION = 'camp-caysti:version-demo'
 
 export async function seedSiVide(db: BaseCamp) {

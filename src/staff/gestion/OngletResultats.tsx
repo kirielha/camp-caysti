@@ -7,7 +7,7 @@ import { useStaff } from '../contexteStaff'
 
 const f = (v?: number, suffixe = ' %') => (v === undefined ? '—' : `${v.toLocaleString('fr-FR')}${suffixe}`)
 
-/** Progression par atelier et par partie, et téléchargement Excel de tous les résultats du camp. */
+/** Progression par atelier et par module, et téléchargement Excel de tous les résultats du camp. */
 export function OngletResultats({ camp }: { camp: Camp }) {
   const { moi } = useStaff()
   const [lignes, setLignes] = useState<LigneExport[]>()
@@ -36,14 +36,14 @@ export function OngletResultats({ camp }: { camp: Camp }) {
         <div className="tableau-defilant">
           <table className="tableau synthese-export">
             <thead>
-              <tr><th>Atelier</th><th>Partie</th><th className="nombre">Élèves</th><th className="nombre">Pré + post</th>
-                <th className="nombre">Prétest</th><th className="nombre">Quiz</th><th className="nombre">Post-test</th><th className="nombre">Progression</th></tr>
+              <tr><th>Atelier</th><th>Module</th><th className="nombre">Élèves</th><th className="nombre">Pré + post</th>
+                <th className="nombre">Prétest</th><th className="nombre">Quiz des cours</th><th className="nombre">Quiz du module</th><th className="nombre">Post-test</th><th className="nombre">Progression</th></tr>
             </thead>
             <tbody>
               {synthese.map((s) => (
-                <tr key={`${s.atelier}|${s.partie}`}>
-                  <td>{s.atelier}</td><td>{s.partie}</td><td className="nombre">{s.inscrits}</td><td className="nombre">{s.pre_et_post}</td>
-                  <td className="nombre">{f(s.moyenne_pre)}</td><td className="nombre">{f(s.moyenne_quiz)}</td><td className="nombre">{f(s.moyenne_post)}</td>
+                <tr key={`${s.atelier}|${s.module}`}>
+                  <td>{s.atelier}</td><td>{s.module}</td><td className="nombre">{s.inscrits}</td><td className="nombre">{s.pre_et_post}</td>
+                  <td className="nombre">{f(s.moyenne_pre)}</td><td className="nombre">{f(s.moyenne_cours)}</td><td className="nombre">{f(s.moyenne_quiz)}</td><td className="nombre">{f(s.moyenne_post)}</td>
                   <td className="nombre"><strong>{s.progression_moyenne === undefined ? '—' : `${s.progression_moyenne > 0 ? '+' : ''}${f(s.progression_moyenne, ' pts')}`}</strong></td>
                 </tr>
               ))}

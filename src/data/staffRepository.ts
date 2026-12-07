@@ -4,13 +4,28 @@
 import type { LigneImport } from '../lib/importEleves'
 import type {
   Atelier, AtelierDuCamp, Camp, Choix, Competence, DetailGroupe, Ecole, Eleve, EleveDuCamp, Fiche, Groupe,
-  EtatPilote, GroupePourFormateur, LangueParlee, LigneClassement, LigneExport, LigneResultat, ModeSession, PartieAvecRessources, Personnel, Question, QuestionAvecChoix, Role,
+  EtatPilote, GroupePourFormateur, LangueParlee, LigneClassement, LigneExport, LigneResultat, ModeSession, ModuleProjet, Personnel, Projet, ProjetComplet, ResumeProjet, Question, QuestionAvecChoix, Role,
   SessionPourEleve, StatutGroupe, StatutSession, Technologie, Tuteur, Utilisateur,
 } from '../types'
 
-/** Partie en cours d'édition : ses ressources n'ont pas encore d'identifiant. */
-export interface SaisiePartie {
-  partie: Omit<PartieAvecRessources['partie'], 'id'> & { id?: string }
+/** Projet en cours d'édition : l'arbre complet, tel qu'il est enregistré d'un bloc. */
+export interface SaisieProjet {
+  projet: Pick<Projet, 'id' | 'titre_fr' | 'titre_en' | 'description_fr' | 'description_en' | 'technologie_id'>
+  modules: SaisieModule[]
+}
+export interface SaisieModule extends Omit<ModuleProjet, 'projet_id' | 'ordre'> {
+  cours: SaisieCours[]
+}
+export interface SaisieCours {
+  id: string
+  titre_fr: string
+  titre_en?: string
+  resume_fr?: string
+  resume_en?: string
+  pdf?: string
+  fiche_quiz_id?: string
+  carte_mentale?: import('../types').NoeudCarte
+  cartes?: import('../types').CarteApprentissage[]
   ressources: { titre: string; langage?: string; contenu: string }[]
 }
 
@@ -86,7 +101,7 @@ export interface StaffRepository {
    */
   piloter(sessionId: string, action: ActionPilote, personnel: Personnel): Promise<void>
   /** Programme une fiche dans un groupe (session en brouillon, à ouvrir le moment venu). */
-  ajouterActivite(groupeId: string, ficheId: string, personnel: Personnel, partieId?: string): Promise<void>
+  ajouterActivite(groupeId: string, ficheId: string, personnel: Personnel, moduleId?: string): Promise<void>
   retirerActivite(sessionId: string, personnel: Personnel): Promise<void>
 
   // ---------- Banque de fiches ----------
@@ -101,19 +116,32 @@ export interface StaffRepository {
   refuserFiche(ficheId: string, commentaire: string, personnel: Personnel): Promise<void>
   supprimerFiche(ficheId: string, personnel: Personnel): Promise<void>
 
+  // ---------- Bibliothèque de projets ----------
+  /** Projets validés, plus ceux dont on est l'auteur ; un admin voit tout. */
+  projets(personnel: Personnel): Promise<ResumeProjet[]>
+  chargerProjet(projetId: string, personnel: Personnel): Promise<ProjetComplet>
+  /**
+   * Crée ou met à jour un projet entier (modules, cours, code à copier). Les modules et cours absents sont retirés.
+   * Les fiches validées deviennent des activités fermées des groupes des ateliers qui suivent ce projet.
+   */
+  enregistrerProjet(saisie: SaisieProjet, personnel: Personnel): Promise<string>
+  soumettreProjet(projetId: string, personnel: Personnel): Promise<void>
+  validerProjet(projetId: string, personnel: Personnel): Promise<void>
+  refuserProjet(projetId: string, commentaire: string, personnel: Personnel): Promise<void>
+  supprimerProjet(projetId: string, personnel: Personnel): Promise<void>
+  /** Dépose un fichier de cours (PDF…) et renvoie son chemin dans le stockage. */
+  deposerFichierCours(coursId: string, fichier: File, personnel: Personnel): Promise<string>
+  /** Adresse où lire un fichier déposé. */
+  urlFichier(chemin: string): Promise<string>
+
   // ---------- Gestion du camp (admins) ----------
   structureCamp(campId: string): Promise<AtelierDuCamp[]>
   enregistrerAtelier(atelier: Atelier, personnel: Personnel): Promise<void>
   /** Crée ou met à jour un groupe et remplace la liste de ses formateurs. */
   enregistrerGroupe(groupe: Omit<Groupe, 'statut'> & { statut?: Groupe['statut'] }, formateurs: { utilisateur_id: string; role: 'principal' | 'secondaire' }[], personnel: Personnel): Promise<void>
   supprimerGroupe(groupeId: string, personnel: Personnel): Promise<void>
-  /**
-   * Crée ou modifie une partie d'atelier et remplace ses ressources. Ses fiches (validées) deviennent
-   * des activités fermées de chaque groupe de l'atelier, y compris des groupes créés plus tard. Renvoie l'id.
-   */
-  enregistrerPartie(saisie: SaisiePartie, personnel: Personnel): Promise<string>
-  /** Supprime la partie ; ses activités pas encore commencées sont retirées des groupes. */
-  supprimerPartie(partieId: string, personnel: Personnel): Promise<void>
+  /** Rattache un projet validé à l'atelier (undefined : le détache) ; ses groupes reçoivent le déroulé. */
+  rattacherProjet(atelierId: string, projetId: string | undefined, personnel: Personnel): Promise<void>
   /** Résultats du camp : un élève inscrit × une activité notée (prétest, quiz, post-test). */
   exportResultats(campId: string, personnel: Personnel): Promise<LigneExport[]>
   formateurs(): Promise<Utilisateur[]>

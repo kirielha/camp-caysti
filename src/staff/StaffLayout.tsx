@@ -20,7 +20,8 @@ function Cadre() {
 
   useEffect(() => {
     if (!moi || !estAdmin(moi)) return
-    staff.fichesVisibles(moi).then((f) => setAValider(f.filter((x) => x.fiche.statut_validation === 'soumise').length))
+    void Promise.all([staff.fichesVisibles(moi), staff.projets(moi)]).then(([f, p]) =>
+      setAValider(f.filter((x) => x.fiche.statut_validation === 'soumise').length + p.filter((x) => x.projet.statut_validation === 'soumise').length))
   }, [moi, location.pathname])
 
   if (!pret) return <p className="aide">Chargement…</p>
@@ -33,6 +34,7 @@ function Cadre() {
         <nav className="staff-nav" aria-label="Espace formateur">
           <div className="staff-nav-liens">
             <NavLink to="/formateur/groupes">Mes groupes</NavLink>
+            <NavLink to="/formateur/projets">Projets</NavLink>
             <NavLink to="/formateur/fiches">Fiches</NavLink>
             {estAdmin(moi) && <NavLink to="/formateur/camp">Camp et élèves</NavLink>}
             {estAdmin(moi) && <NavLink to="/formateur/personnel">Personnel</NavLink>}

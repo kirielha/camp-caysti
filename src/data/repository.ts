@@ -3,7 +3,7 @@
 // implémentation Supabase sans toucher aux écrans.
 
 import type {
-  AtelierPourEleve, Eleve, EtatPilote, Fiche, Langue, LigneClassement, Progression, QuestionAvecChoix, Reponse,
+  AtelierPourEleve, CoursPourEleve, Eleve, EtatPilote, Fiche, Langue, LigneClassement, Progression, QuestionAvecChoix, Reponse,
   SessionPourEleve, StatutGroupe, StatutSession, Tentative,
 } from '../types'
 
@@ -34,6 +34,14 @@ export interface Repository {
    * sont accessibles selon le statut du groupe et de chaque session.
    */
   ateliersPourEleve(eleveId: string): Promise<AtelierPourEleve[]>
+
+  /**
+   * Contenu d'un cours (PDF, code à copier, contenus générés), si l'un des ateliers de l'élève
+   * suit ce projet et a démarré ; sinon ErreurMetier('atelier_inactif').
+   */
+  coursPourEleve(eleveId: string, coursId: string): Promise<CoursPourEleve>
+  /** Adresse où lire un fichier de cours (PDF…). */
+  urlFichier(chemin: string): Promise<string>
 
   /** Toutes les activités ouvertes de l'élève, à plat (dans l'ordre des ateliers). */
   sessionsPourEleve(eleveId: string): Promise<SessionPourEleve[]>

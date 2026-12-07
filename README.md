@@ -74,7 +74,8 @@ Les écrans ne parlent qu'aux contrats `Repository` et `StaffRepository`. `VITE_
 - **Tablettes partagées** : l'élève connecté est oublié à la fermeture de l'onglet.
 - **Atelier verrouillé** tant que le formateur ne l'a pas démarré (contrôlé aussi en base, migration 0003) ; activité grisée tant qu'elle n'est pas ouverte.
 - **Fiches** : brouillon privé ou partagé → soumise → validée (officielle) ou renvoyée avec remarque. Une fiche officielle ou déjà passée par des élèves ne se modifie plus : on la duplique.
-- **Parties d’atelier** : un atelier se découpe en parties (ex. IoT puis Programmation), chacune avec son prétest, son quiz et son post-test et du code à copier. Les fiches d’une partie s’ajoutent, fermées, à chaque groupe de l’atelier (y compris les groupes créés ensuite) ; le coach les ouvre au moment voulu. La progression se calcule par partie.
+- **Bibliothèque de projets** : un projet (ex. « Distributeur de jus connecté ») se compose de modules (prétest, quiz, post-test, dépôt du projet de démo), eux-mêmes faits de cours (support PDF lu page par page, code à copier, quiz noté facultatif). Créé par un formateur, validé par un admin, il se rattache à un atelier de n’importe quel camp : ses fiches validées arrivent, fermées, dans chaque groupe (y compris les groupes créés ensuite) et le coach les ouvre au moment voulu. La progression se calcule par module. Les élèves gardent l’accès à leurs cours après le camp.
+- **Stockage** : les PDF de cours sont dans l’espace de stockage Supabase « cours » (lecture publique, dépôt réservé au personnel, 50 Mo par fichier).
 - **Exports Excel** : liste des codes par groupe ; résultats du camp (synthèse par partie et détail par élève : prétest, quiz, post-test en %, progression en points).
 - **Programmation** : un formateur programme les fiches officielles, ou ses propres brouillons pour les essayer avec son groupe.
 - **Mode piloté** : le formateur lance chaque question ; le chrono de tous les écrans part de l'heure de lancement. Une seule réponse par question, refusée après la fin du chrono (marge de 1,5 s) ou après la révélation. Une question manquée compte pour toute sa durée dans le départage. Les retardataires peuvent rejoindre la partie en cours. En local, les écrans se synchronisent entre onglets du même navigateur ; avec Supabase, ce sera un canal temps réel (même contrat `surveillerSession`).
@@ -101,7 +102,7 @@ git push -u origin main
 ### 1. Projet Supabase
 
 1. Créer le projet (région Europe : Francfort ou Paris).
-2. **SQL Editor** : exécuter dans l'ordre, chacun en entier, `supabase/migrations/0001_schema.sql` à `0008_parties.sql`.
+2. **SQL Editor** : exécuter dans l'ordre, chacun en entier, `supabase/migrations/0001_schema.sql` à `0010_stockage.sql`.
 3. **Authentication > Sign In / Providers** : activer *Allow anonymous sign-ins* (connexion des élèves) et laisser *Email* activé (personnel).
 4. **Authentication > URL Configuration** :
    - Site URL : `https://<compte>.github.io/<depot>/`
