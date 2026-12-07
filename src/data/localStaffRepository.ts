@@ -374,6 +374,14 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
       await db.fiche.update(ficheId, {
         statut_validation: 'validee', visibilite: 'officielle', validee_par: p.id, validee_le: maintenant(), commentaire_validation: undefined,
       })
+      // les projets validés qui utilisent cette fiche la font arriver dans leurs groupes
+      const modules = await db.module.toArray()
+      const cours = await db.cours.toArray()
+      const projets = new Set([
+        ...modules.filter((m) => [m.fiche_pretest_id, m.fiche_quiz_id, m.fiche_posttest_id].includes(ficheId)).map((m) => m.projet_id),
+        ...cours.filter((c) => c.fiche_quiz_id === ficheId).map((c) => modules.find((m) => m.id === c.module_id)?.projet_id),
+      ].filter((x): x is string => !!x))
+      for (const id of projets) if ((await db.projet.get(id))?.statut_validation === 'validee') await appliquerDerouleProjet(db, id)
     },
 
     async refuserFiche(ficheId, commentaire, p) {

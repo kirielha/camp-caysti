@@ -102,7 +102,7 @@ git push -u origin main
 ### 1. Projet Supabase
 
 1. Créer le projet (région Europe : Francfort ou Paris).
-2. **SQL Editor** : exécuter dans l'ordre, chacun en entier, `supabase/migrations/0001_schema.sql` à `0011_ia.sql`.
+2. **SQL Editor** : exécuter dans l'ordre, chacun en entier, `supabase/migrations/0001_schema.sql` à `0012_validation_fiche_deroule.sql`.
 3. **Authentication > Sign In / Providers** : activer *Allow anonymous sign-ins* (connexion des élèves) et laisser *Email* activé (personnel).
 4. **Authentication > URL Configuration** :
    - Site URL : `https://<compte>.github.io/<depot>/`

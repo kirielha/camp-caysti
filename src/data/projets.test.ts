@@ -114,6 +114,25 @@ describe('bibliothèque de projets', () => {
     await expect(eleves.coursPourEleve(eleveAvenir.id, s.modules[0].cours[0].id)).rejects.toBeInstanceOf(ErreurMetier)
   })
 
+  it('une fiche validée après le projet arrive d’elle-même dans les groupes', async () => {
+    const s = await saisie()
+    const brouillon = await staff.enregistrerFiche({
+      fiche: { id: nouvelId(), titre_fr: 'Quiz IA', type: 'quiz', mode_correction: 'ia_definitive', visibilite: 'privee', statut_validation: 'brouillon', auteur_id: '', version: 1 },
+      questions: [{ id: 'q1', type: 'qcm_unique', enonce_fr: 'Q ?', duree_secondes: 30, points: 1, mode_bareme: 'tout_ou_rien',
+        choix: [{ id: 'c1', question_id: 'q1', texte_fr: 'a', est_correct: true, ordre: 0 }, { id: 'c2', question_id: 'q1', texte_fr: 'b', est_correct: false, ordre: 1 }] }],
+    }, edem)
+    s.modules[0].cours[1].fiche_quiz_id = brouillon
+    const id = await staff.enregistrerProjet(s, edem)
+    await staff.soumettreProjet(id, edem)
+    await staff.validerProjet(id, edem)
+    const [groupe] = await staff.groupesPour(komla)
+    await staff.rattacherProjet(groupe.atelier.id, id, edem)
+    const compter = async () => (await staff.detailGroupe(groupe.groupe.id, komla)).activites.filter((a) => a.session.cours_id === s.modules[0].cours[1].id).length
+    expect(await compter()).toBe(0)
+    await staff.validerFiche(brouillon, edem)
+    expect(await compter()).toBe(1)
+  })
+
   it('refuse une fiche du mauvais type et garde les fichiers déposés en mode démo', async () => {
     const s = await saisie()
     const { pre } = await fichesValidees()

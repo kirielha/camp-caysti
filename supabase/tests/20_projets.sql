@@ -58,8 +58,7 @@ begin
   perform test.comme('a0000000-0000-4000-8000-000000000002');
   perform soumettre_fiche(v_pre); perform soumettre_fiche(v_post);
   perform test.comme('a0000000-0000-4000-8000-000000000001');
-  perform valider_fiche(v_pre); perform valider_fiche(v_post);
-  perform valider_projet(v_projet);   -- revalider recopie le déroulé
+  perform valider_fiche(v_pre); perform valider_fiche(v_post);   -- les fiches validées arrivent d'elles-mêmes dans les groupes
   d := detail_groupe('c0000000-0000-4000-8000-000000000001');
   perform test.ok((select count(*) from jsonb_array_elements(d -> 'activites') a where a -> 'session' ->> 'module_id' = v_m1::text) = 4,
                   'déroulé complet du module : prétest, quiz du cours, quiz, post-test');
