@@ -11,7 +11,17 @@
 -- créé pour chaque atelier qui en avait (mêmes identifiants, rien n'est perdu).
 -- =====================================================================
 
-create type type_depot as enum ('photo', 'video', 'lien', 'fichier', 'code');
+-- Garde-fou : les migrations 0001 à 0008 doivent être passées avant celle-ci
+do $$
+begin
+  if to_regtype('public.statut_validation') is null or to_regclass('public.partie') is null then
+    raise exception 'Exécutez d’abord les migrations 0001 à 0008, dans l’ordre (la base ne contient pas encore leurs tables).';
+  end if;
+  -- si une exécution précédente s'est arrêtée en route
+  if to_regtype('public.type_depot') is null then
+    create type type_depot as enum ('photo', 'video', 'lien', 'fichier', 'code');
+  end if;
+end $$;
 
 create table projet (
   id                      uuid primary key default gen_random_uuid(),
