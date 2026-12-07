@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { consigne, enBase64, erreurFournisseur, extraireJson, normaliser, requete } from '../../supabase/functions/generer-cours/index'
+import { consigne, enBase64, envoyerFichierGemini, erreurFournisseur, extraireJson, messageTropLourd, normaliser, requete } from '../../supabase/functions/generer-cours/index'
 
 const reponseIa = '```json\n' + JSON.stringify({
   resume: 'Au marché, ta maman pèse les tomates…',
@@ -33,22 +33,44 @@ describe('génération de contenus de cours', () => {
   })
 
   it('construit la requête de chaque fournisseur avec le PDF', () => {
-    const g = requete('gemini', 'gemini-3.5-flash', 'cle-g', 'UERG', 'consigne')
+    const g = requete('gemini', 'gemini-3.5-flash', 'cle-g', { base64: 'UERG' }, 'consigne')
     expect(g.url).toContain('/models/gemini-3.5-flash:generateContent')
     expect((g.init.headers as Record<string, string>)['x-goog-api-key']).toBe('cle-g')
     expect(JSON.parse(g.init.body as string).contents[0].parts[0].inline_data.mime_type).toBe('application/pdf')
     expect(g.lire({ candidates: [{ content: { parts: [{ text: '{"a"' }, { text: ':1}' }] } }] })).toBe('{"a":1}')
 
-    const a = requete('anthropic', 'claude-sonnet-5-5', 'cle-a', 'UERG', 'consigne')
+    const a = requete('anthropic', 'claude-sonnet-5-5', 'cle-a', { base64: 'UERG' }, 'consigne')
     const corpsA = JSON.parse(a.init.body as string)
     expect([a.url, corpsA.model, corpsA.messages[0].content[0].type]).toEqual(['https://api.anthropic.com/v1/messages', 'claude-sonnet-5-5', 'document'])
     expect(a.lire({ content: [{ type: 'text', text: 'ok' }] })).toBe('ok')
 
-    const o = requete('openai', 'gpt-5.5', 'cle-o', 'UERG', 'consigne')
+    const o = requete('openai', 'gpt-5.5', 'cle-o', { base64: 'UERG' }, 'consigne')
     expect(JSON.parse(o.init.body as string).input[0].content[0].file_data).toBe('data:application/pdf;base64,UERG')
     expect(o.lire({ output: [{ content: [{ type: 'output_text', text: 'ok' }] }] })).toBe('ok')
 
     expect(JSON.parse(requete('gemini', 'm', 'k', undefined, 'test').init.body as string).contents[0].parts).toEqual([{ text: 'test' }])
+  })
+
+  it('envoie un gros PDF au service de fichiers de Gemini puis le cite dans la requête', async () => {
+    const appels: { url: string; init?: RequestInit }[] = []
+    const faux = (async (url: string, init?: RequestInit) => {
+      appels.push({ url, init })
+      if (url.endsWith('/upload/v1beta/files')) return new Response('{}', { headers: { 'x-goog-upload-url': 'https://envoi.exemple/123' } })
+      if (url === 'https://envoi.exemple/123') return new Response(JSON.stringify({ file: { name: 'files/abc', uri: 'https://gemini/files/abc', state: 'PROCESSING' } }))
+      return new Response(JSON.stringify({ state: 'ACTIVE' }))
+    }) as typeof fetch
+    const uri = await envoyerFichierGemini('cle', new Uint8Array(10), 'Les capteurs', faux)
+    expect(uri).toBe('https://gemini/files/abc')
+    expect((appels[0].init?.headers as Record<string, string>)['X-Goog-Upload-Header-Content-Length']).toBe('10')
+    expect((appels[1].init?.headers as Record<string, string>)['X-Goog-Upload-Command']).toBe('upload, finalize')
+    expect(appels[2].url).toContain('/v1beta/files/abc')
+    const g = requete('gemini', 'm', 'k', { uriGemini: uri }, 'consigne')
+    expect(JSON.parse(g.init.body as string).contents[0].parts[0]).toEqual({ file_data: { mime_type: 'application/pdf', file_uri: uri } })
+  })
+
+  it('limite la taille du PDF selon le fournisseur, avec un conseil', () => {
+    expect(messageTropLourd('anthropic', 30 * 1024 * 1024)).toBe('PDF de 30,0 Mo, trop lourd pour anthropic (22 Mo au plus) : choisissez Gemini dans Réglages IA (jusqu’à 50 Mo), ou découpez-le en plusieurs cours.')
+    expect(messageTropLourd('gemini', 60 * 1024 * 1024)).toContain('50 Mo au plus')
   })
 
   it('encode un gros PDF en base64 et explique les erreurs des fournisseurs', () => {

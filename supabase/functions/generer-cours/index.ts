@@ -24,8 +24,30 @@ export interface ContenuGenere {
   quiz: QuestionGeneree[]
 }
 
-/** Taille maximale du PDF envoyé à l'IA (les fournisseurs refusent au-delà d'environ 20 à 30 Mo par requête). */
-export const PDF_MAX_OCTETS = 20 * 1024 * 1024
+const MO = 1024 * 1024
+
+/**
+ * Taille maximale du PDF par fournisseur. Gemini reçoit les gros PDF par son service de fichiers
+ * (jusqu'à 50 Mo, la limite du dépôt) ; Claude et OpenAI les reçoivent dans la requête, encodés en base64.
+ */
+export const PDF_MAX_OCTETS: Record<Fournisseur, number> = { gemini: 50 * MO, anthropic: 22 * MO, openai: 25 * MO }
+
+/** Au-delà, Gemini passe par son service de fichiers plutôt que d'envoyer le PDF dans la requête. */
+export const GEMINI_INLINE_MAX = 14 * MO
+
+export const tailleMo = (octets: number) => `${(octets / MO).toFixed(1).replace('.', ',')} Mo`
+
+/** Message quand le PDF dépasse la limite du fournisseur choisi. */
+export function messageTropLourd(f: Fournisseur, octets: number): string {
+  const max = Math.round(PDF_MAX_OCTETS[f] / MO)
+  const conseil = f === 'gemini'
+    ? 'découpez-le en plusieurs cours, ou réduisez la taille des images (export « PDF léger »).'
+    : 'choisissez Gemini dans Réglages IA (jusqu’à 50 Mo), ou découpez-le en plusieurs cours.'
+  return `PDF de ${tailleMo(octets)}, trop lourd pour ${f} (${max} Mo au plus) : ${conseil}`
+}
+
+/** Le PDF tel qu'il est transmis : dans la requête (base64) ou déjà envoyé au service de fichiers de Gemini. */
+export type SourcePdf = { base64: string } | { uriGemini: string }
 
 export const consigne = (titre: string, langue: 'fr' | 'en') => {
   const fr = langue === 'fr'
@@ -101,17 +123,19 @@ export function enBase64(octets: Uint8Array): string {
 type Appel = { url: string; init: RequestInit; lire: (json: any) => string }
 
 /** Requête vers chaque fournisseur : PDF en base64 + consigne. */
-export function requete(f: Fournisseur, modele: string, cle: string, pdf64: string | undefined, invite: string): Appel {
+export function requete(f: Fournisseur, modele: string, cle: string, pdf: SourcePdf | undefined, invite: string): Appel {
+  const pdf64 = pdf && 'base64' in pdf ? pdf.base64 : undefined
   if (f === 'gemini') {
     const parts: unknown[] = []
-    if (pdf64) parts.push({ inline_data: { mime_type: 'application/pdf', data: pdf64 } })
+    if (pdf && 'uriGemini' in pdf) parts.push({ file_data: { mime_type: 'application/pdf', file_uri: pdf.uriGemini } })
+    else if (pdf64) parts.push({ inline_data: { mime_type: 'application/pdf', data: pdf64 } })
     parts.push({ text: invite })
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modele)}:generateContent`,
       init: {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': cle },
-        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: pdf64 ? { responseMimeType: 'application/json' } : {} }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: pdf ? { responseMimeType: 'application/json' } : {} }),
       },
       lire: (j) => (j?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join(''),
     }
@@ -143,6 +167,43 @@ export function requete(f: Fournisseur, modele: string, cle: string, pdf64: stri
     lire: (j) => (j?.output ?? []).flatMap((o: { content?: { type: string; text?: string }[] }) => o.content ?? [])
       .filter((c: { type: string }) => c.type === 'output_text').map((c: { text?: string }) => c.text ?? '').join(''),
   }
+}
+
+/**
+ * Envoie un gros PDF au service de fichiers de Gemini (envoi « resumable » en une fois),
+ * attend qu'il soit prêt et renvoie son adresse. Le fichier s'efface seul chez Google après 48 h.
+ */
+export async function envoyerFichierGemini(cle: string, octets: Uint8Array, nom: string, recuperer: typeof fetch = fetch): Promise<string> {
+  const base = 'https://generativelanguage.googleapis.com'
+  const debut = await recuperer(`${base}/upload/v1beta/files`, {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': cle, 'content-type': 'application/json',
+      'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(octets.length), 'X-Goog-Upload-Header-Content-Type': 'application/pdf',
+    },
+    body: JSON.stringify({ file: { display_name: nom.slice(0, 100) } }),
+  })
+  const adresse = debut.headers.get('x-goog-upload-url')
+  if (!debut.ok || !adresse) throw new Error(erreurFournisseur('gemini', debut.status, await debut.text()))
+  const envoi = await recuperer(adresse, {
+    method: 'POST',
+    headers: { 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize', 'content-length': String(octets.length) },
+    body: octets as unknown as BodyInit,
+  })
+  const brut = await envoi.text()
+  if (!envoi.ok) throw new Error(erreurFournisseur('gemini', envoi.status, brut))
+  const recu = JSON.parse(brut)?.file as { name: string; uri: string; state?: string } | undefined
+  if (!recu?.uri) throw new Error('Gemini n’a pas accepté le PDF.')
+  let fichier = recu
+  // un PDF est en général prêt aussitôt ; sinon on attend quelques secondes
+  for (let i = 0; fichier.state === 'PROCESSING' && i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 1500))
+    const etat = await recuperer(`${base}/v1beta/${fichier.name}`, { headers: { 'x-goog-api-key': cle } })
+    if (etat.ok) fichier = { ...fichier, ...(await etat.json()) }
+  }
+  if (fichier.state === 'FAILED') throw new Error('Gemini n’a pas réussi à lire ce PDF.')
+  return fichier.uri
 }
 
 /** Message d'erreur lisible à partir de la réponse d'un fournisseur. */
@@ -200,8 +261,8 @@ async function servir(req: Request): Promise<Response> {
   const cle = env(NOMS_CLES[reglage.fournisseur])
   if (!cle) return repondre({ erreur: `Aucune clé pour ${reglage.fournisseur} : ajoutez le secret ${NOMS_CLES[reglage.fournisseur]} dans Supabase, ou choisissez un autre fournisseur.` }, 400)
 
-  const appeler = async (pdf64: string | undefined, invite: string) => {
-    const a = requete(reglage.fournisseur, reglage.modele, cle, pdf64, invite)
+  const appeler = async (pdf: SourcePdf | undefined, invite: string) => {
+    const a = requete(reglage.fournisseur, reglage.modele, cle, pdf, invite)
     const r = await fetch(a.url, a.init)
     const brut = await r.text()
     if (!r.ok) throw new Error(erreurFournisseur(reglage.fournisseur, r.status, brut))
@@ -219,8 +280,11 @@ async function servir(req: Request): Promise<Response> {
     const pdf = await fetch(`${base}/storage/v1/object/public/cours/${chemin}`)
     if (!pdf.ok) return repondre({ erreur: 'Le PDF n’a pas pu être lu dans le stockage.' }, 400)
     const octets = new Uint8Array(await pdf.arrayBuffer())
-    if (octets.length > PDF_MAX_OCTETS) return repondre({ erreur: 'PDF trop lourd pour l’IA (20 Mo au plus) : découpez-le en plusieurs cours.' }, 400)
-    const reponse = await appeler(enBase64(octets), consigne(corps.titre?.slice(0, 200) || 'Cours', corps.langue === 'en' ? 'en' : 'fr'))
+    if (octets.length > PDF_MAX_OCTETS[reglage.fournisseur]) return repondre({ erreur: messageTropLourd(reglage.fournisseur, octets.length) }, 400)
+    const source: SourcePdf = reglage.fournisseur === 'gemini' && octets.length > GEMINI_INLINE_MAX
+      ? { uriGemini: await envoyerFichierGemini(cle, octets, corps.titre || 'cours') }
+      : { base64: enBase64(octets) }
+    const reponse = await appeler(source, consigne(corps.titre?.slice(0, 200) || 'Cours', corps.langue === 'en' ? 'en' : 'fr'))
     const contenu = normaliser(extraireJson(reponse))
     return repondre({ contenu, fournisseur: reglage.fournisseur, modele: reglage.modele })
   } catch (e) {
