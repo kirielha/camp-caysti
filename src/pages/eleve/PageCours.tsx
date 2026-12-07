@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BlocCode } from '../../components/BlocCode'
+import { CarteMentale } from '../../components/CarteMentale'
+import { CartesApprentissage } from '../../components/CartesApprentissage'
 import { repo } from '../../data'
 import { useCamp } from '../../contexte'
 import { traduire } from '../../i18n/textes'
@@ -59,6 +61,20 @@ export function PageCours() {
           <Suspense fallback={<p className="aide">{t.chargementPdf}</p>}>
             <LecteurPdf url={urlPdf} libelles={t} cleMemoire={`camp-caysti:page:${eleve.id}:${cours.id}`} />
           </Suspense>
+        </div>
+      )}
+
+      {cours.carte_mentale && (
+        <div className="bloc-cours">
+          <h2>{t.contenuCarte}</h2>
+          <CarteMentale carte={cours.carte_mentale} libelles={t} />
+        </div>
+      )}
+
+      {cours.cartes && cours.cartes.length > 0 && (
+        <div className="bloc-cours">
+          <h2>{t.contenuCartes}</h2>
+          <CartesApprentissage cartes={cours.cartes} libelles={t} />
         </div>
       )}
 

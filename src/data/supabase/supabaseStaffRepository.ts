@@ -2,10 +2,10 @@
 // Le paramètre « personnel » des méthodes n'est pas transmis : le serveur sait qui appelle
 // grâce à la session et refait lui-même tous les contrôles de droits.
 
-import type { Personnel } from '../../types'
+import type { ContenuGenere, EtatIa, Personnel, ReglageIa } from '../../types'
 import type { StaffRepository } from '../staffRepository'
 import { nomDeFichier } from '../../lib/fichiers'
-import { appeler, clientPersonnel, traduireErreur, urlPublique } from './client'
+import { appeler, appelerFonctionIa, clientPersonnel, traduireErreur, urlPublique } from './client'
 import { etatPilote, surveiller } from './supabaseRepository'
 
 export function creerStaffRepositorySupabase(): StaffRepository {
@@ -59,6 +59,24 @@ export function creerStaffRepositorySupabase(): StaffRepository {
       return chemin
     },
     urlFichier: async (chemin) => urlPublique(c(), chemin),
+
+    // ---------- IA
+    async etatIa() {
+      const reglage = await rpc<ReglageIa>('reglage_ia')
+      try {
+        return await appelerFonctionIa<EtatIa>(c(), { action: 'etat' })
+      } catch {
+        // fonction pas encore installée : le réglage reste lisible, aucun fournisseur n'est prêt
+        return { reglage, fournisseurs: { gemini: false, anthropic: false, openai: false } }
+      }
+    },
+    changerReglageIa: (r) => rpc('changer_reglage_ia', { p_fournisseur: r.fournisseur, p_modele: r.modele }),
+    async testerIa() {
+      const r = await appelerFonctionIa<{ reponse: string }>(c(), { action: 'tester' })
+      return r.reponse
+    },
+    genererContenuCours: (chemin, titre, langue) =>
+      appelerFonctionIa<{ contenu: ContenuGenere; fournisseur: string; modele: string }>(c(), { action: 'generer', chemin, titre, langue }),
 
     // ---------- Camp
     structureCamp: (campId) => rpc('structure_camp', { p_camp: campId }),

@@ -88,3 +88,22 @@ export function urlPublique(client: SupabaseClient, chemin: string): string {
   if (/^(https?:|data:|blob:)/.test(chemin)) return chemin
   return client.storage.from('cours').getPublicUrl(chemin).data.publicUrl
 }
+
+/**
+ * Appelle la fonction « generer-cours » (Edge Function). Ses erreurs, déjà en français,
+ * arrivent comme ErreurDroits pour s'afficher telles quelles.
+ */
+export async function appelerFonctionIa<T>(client: SupabaseClient, corps: Record<string, unknown>): Promise<T> {
+  const { data, error } = await client.functions.invoke('generer-cours', { body: corps })
+  if (!error) return data as T
+  const contexte = (error as { context?: unknown }).context
+  if (contexte instanceof Response) {
+    let message: string | undefined
+    try { message = (await contexte.json())?.erreur } catch { /* réponse sans JSON */ }
+    if (message) throw new ErreurDroits(message)
+    if (contexte.status === 404) throw new ErreurDroits('La fonction « generer-cours » n’est pas encore installée dans Supabase.')
+    if (contexte.status === 401) throw new ErreurDroits('Session expirée ou vérification du jeton active : reconnectez-vous, ou désactivez « Verify JWT » sur la fonction.')
+  }
+  if (error.name === 'FunctionsFetchError') throw new ErreurDroits('Impossible de joindre la fonction « generer-cours » : est-elle installée dans Supabase ?')
+  throw new ErreurDroits(error.message || 'La génération a échoué.')
+}

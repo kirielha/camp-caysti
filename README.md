@@ -102,12 +102,21 @@ git push -u origin main
 ### 1. Projet Supabase
 
 1. Créer le projet (région Europe : Francfort ou Paris).
-2. **SQL Editor** : exécuter dans l'ordre, chacun en entier, `supabase/migrations/0001_schema.sql` à `0010_stockage.sql`.
+2. **SQL Editor** : exécuter dans l'ordre, chacun en entier, `supabase/migrations/0001_schema.sql` à `0011_ia.sql`.
 3. **Authentication > Sign In / Providers** : activer *Allow anonymous sign-ins* (connexion des élèves) et laisser *Email* activé (personnel).
 4. **Authentication > URL Configuration** :
    - Site URL : `https://<compte>.github.io/<depot>/`
    - Redirect URLs : `https://<compte>.github.io/<depot>/**` et, pour le développement, `http://localhost:5173/**`
 5. **Project Settings > API** : relever la Project URL et la clé `anon` / publishable.
+
+### Génération des contenus de cours par l'IA (facultatif)
+
+Un formateur dépose le PDF d'un cours et clique sur « Générer avec l'IA » : résumé, carte mentale, cartes d'apprentissage et quiz (fiche brouillon) arrivent pour relecture. Le fournisseur (Gemini, Claude/Anthropic, OpenAI) et le modèle se choisissent dans **Réglages IA** (super-admin).
+
+1. **Edge Functions > Deploy a new function > Via Editor** : nom `generer-cours`, coller tout le fichier `supabase/functions/generer-cours/index.ts`, puis **Deploy**.
+2. Dans les réglages de la fonction, désactiver **Verify JWT / Enforce JWT verification** : la fonction vérifie elle-même, avec la base, que l'appelant est du personnel.
+3. **Edge Functions > Secrets** : ajouter la clé du fournisseur choisi, sous le nom `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` ou `OPENAI_API_KEY`. Les clés ne vont jamais dans le code ni dans le navigateur.
+4. Dans l'application, **Réglages IA > Tester la connexion**.
 
 ### 2. Publication sur GitHub Pages
 

@@ -4,7 +4,7 @@
 import type { LigneImport } from '../lib/importEleves'
 import type {
   Atelier, AtelierDuCamp, Camp, Choix, Competence, DetailGroupe, Ecole, Eleve, EleveDuCamp, Fiche, Groupe,
-  EtatPilote, GroupePourFormateur, LangueParlee, LigneClassement, LigneExport, LigneResultat, ModeSession, ModuleProjet, Personnel, Projet, ProjetComplet, ResumeProjet, Question, QuestionAvecChoix, Role,
+  EtatPilote, GroupePourFormateur, LangueParlee, LigneClassement, LigneExport, LigneResultat, ModeSession, ModuleProjet, ContenuGenere, EtatIa, ReglageIa, Personnel, Projet, ProjetComplet, ResumeProjet, Question, QuestionAvecChoix, Role,
   SessionPourEleve, StatutGroupe, StatutSession, Technologie, Tuteur, Utilisateur,
 } from '../types'
 
@@ -133,6 +133,16 @@ export interface StaffRepository {
   deposerFichierCours(coursId: string, fichier: File, personnel: Personnel): Promise<string>
   /** Adresse où lire un fichier déposé. */
   urlFichier(chemin: string): Promise<string>
+
+  // ---------- IA (génération des contenus de cours) ----------
+  /** Réglage courant et fournisseurs prêts (clé présente), sans jamais exposer les clés. */
+  etatIa(personnel: Personnel): Promise<EtatIa>
+  /** Réservé au super-admin. */
+  changerReglageIa(reglage: ReglageIa, personnel: Personnel): Promise<void>
+  /** Petit appel au fournisseur choisi, pour vérifier la clé et le modèle. Renvoie sa réponse. */
+  testerIa(personnel: Personnel): Promise<string>
+  /** Lit le PDF d'un cours et propose résumé, carte mentale, cartes et quiz (rien n'est enregistré). */
+  genererContenuCours(cheminPdf: string, titre: string, langue: 'fr' | 'en', personnel: Personnel): Promise<{ contenu: ContenuGenere; fournisseur: string; modele: string }>
 
   // ---------- Gestion du camp (admins) ----------
   structureCamp(campId: string): Promise<AtelierDuCamp[]>

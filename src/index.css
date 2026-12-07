@@ -672,3 +672,63 @@ fieldset.bloc-gestion legend { float: left; width: 100%; }
 .depot-pdf { display: grid; gap: 6px; margin: 10px 0; justify-items: start; }
 .depot-pdf-ligne { display: flex; gap: 14px; align-items: center; margin: 0; font-weight: 600; }
 .barre-enregistrer { position: sticky; bottom: 0; padding: 12px 0; background: var(--ciel); z-index: 2; }
+
+/* ---------- Carte mentale ---------- */
+.carte-mentale-commandes { display: flex; gap: 16px; margin-bottom: 8px; }
+.carte-mentale-arbre, .carte-mentale-arbre ul { list-style: none; margin: 0; padding: 0; }
+.carte-mentale-arbre ul { margin-left: 18px; padding-left: 14px; border-left: 3px solid var(--ciel-fonce); }
+.carte-noeud { margin: 8px 0; }
+.carte-bulle {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%;
+  padding: 8px 16px; border-radius: 999px; border: 2px solid var(--bleu); background: var(--blanc);
+  font: inherit; font-weight: 600; color: var(--encre); text-align: left; cursor: pointer;
+}
+.carte-feuille { cursor: default; border-style: dashed; font-weight: 500; }
+.carte-niveau-0 > .carte-bulle { background: var(--bleu); color: var(--blanc); font-family: var(--titre); font-size: 1.15rem; }
+.carte-compte { font-size: 0.8rem; padding: 1px 8px; border-radius: 999px; background: var(--ciel); color: var(--encre); }
+.carte-branche-0 > .carte-bulle { border-color: #e4572e; }
+.carte-branche-1 > .carte-bulle { border-color: #17a398; }
+.carte-branche-2 > .carte-bulle { border-color: #f3a712; }
+.carte-branche-3 > .carte-bulle { border-color: #8e44ad; }
+.carte-branche-4 > .carte-bulle { border-color: #2e86de; }
+.carte-branche-5 > .carte-bulle { border-color: #27ae60; }
+
+/* ---------- Cartes d'apprentissage ---------- */
+.cartes-apprentissage { display: grid; gap: 8px; }
+.carte-recto-verso {
+  position: relative; display: grid; min-height: 200px; padding: 0; border: 0; border-radius: var(--rayon);
+  background: transparent; cursor: pointer; perspective: 1000px; font: inherit;
+}
+.carte-face {
+  grid-area: 1 / 1; display: grid; place-items: center; padding: 24px; border-radius: var(--rayon);
+  font-size: 1.2rem; font-weight: 600; line-height: 1.35; text-align: center;
+  backface-visibility: hidden; transition: transform 0.45s ease;
+}
+.carte-face-recto { background: var(--bleu); color: var(--blanc); }
+.carte-face-verso { background: var(--soleil-clair); color: var(--encre); border: 3px solid var(--soleil); transform: rotateY(180deg); }
+.carte-retournee .carte-face-recto { transform: rotateY(180deg); }
+.carte-retournee .carte-face-verso { transform: rotateY(360deg); }
+.cartes-astuce { margin: 0; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .carte-face { transition: none; } }
+
+/* ---------- Génération par l'IA (éditeur de cours) ---------- */
+.bloc-generation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0; }
+.bloc-generation p { flex-basis: 100%; margin: 0; }
+.bouton-ia { background: #5b3fd1; color: #fff; border-color: #5b3fd1; }
+.bouton-ia:disabled { opacity: 0.55; }
+.carte-edition-arbre, .carte-edition-arbre ul { list-style: none; margin: 0; padding: 0; }
+.carte-edition-arbre ul { margin-left: 16px; padding-left: 12px; border-left: 3px solid var(--ciel-fonce); }
+.carte-edition-ligne { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
+.carte-edition-ligne .champ { flex: 1 1 180px; min-width: 0; }
+.cartes-edition { display: grid; gap: 2px; }
+
+/* ---------- Réglages IA ---------- */
+.reglages-ia { display: grid; gap: 14px; }
+.choix-fournisseur { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; }
+.carte-fournisseur { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--rayon-petit); border: 2px solid var(--ciel-fonce); background: var(--blanc); cursor: pointer; }
+.carte-fournisseur-choisie { border-color: var(--bleu); }
+.carte-fournisseur input { margin-top: 4px; width: 20px; height: 20px; }
+.carte-fournisseur-texte { display: grid; gap: 2px; }
+.pastille-ok, .pastille-manque { justify-self: start; font-size: 0.85rem; font-weight: 600; padding: 1px 10px; border-radius: 999px; }
+.pastille-ok { background: #d8f3e4; color: #145a32; }
+.pastille-manque { background: #fde2dd; color: #8a1f11; }

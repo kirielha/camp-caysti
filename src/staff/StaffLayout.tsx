@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { staff } from '../data'
-import { estAdmin, nomComplet } from '../lib/droits'
+import { estAdmin, estSuperAdmin, nomComplet } from '../lib/droits'
 import { FournisseurStaff, useStaff } from './contexteStaff'
 
 export function EspaceStaff() {
@@ -38,6 +38,7 @@ function Cadre() {
             <NavLink to="/formateur/fiches">Fiches</NavLink>
             {estAdmin(moi) && <NavLink to="/formateur/camp">Camp et élèves</NavLink>}
             {estAdmin(moi) && <NavLink to="/formateur/personnel">Personnel</NavLink>}
+            {estSuperAdmin(moi) && <NavLink to="/formateur/reglages-ia">Réglages IA</NavLink>}
             {estAdmin(moi) && (
               <NavLink to="/formateur/validation">
                 À valider{aValider > 0 && <span className="pastille" aria-label={`${aValider} en attente`}>{aValider}</span>}

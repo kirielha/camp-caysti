@@ -99,6 +99,35 @@ export interface CarteApprentissage {
   verso: string
 }
 
+/** Fournisseur d'IA choisi par le super-admin pour générer les contenus des cours. */
+export type FournisseurIa = 'gemini' | 'anthropic' | 'openai'
+
+export interface ReglageIa {
+  fournisseur: FournisseurIa
+  modele: string
+}
+
+/** Réglage courant et fournisseurs dont la clé est enregistrée dans Supabase. */
+export interface EtatIa {
+  reglage: ReglageIa
+  fournisseurs: Record<FournisseurIa, boolean>
+}
+
+export interface QuestionGeneree {
+  enonce: string
+  multiple: boolean
+  choix: { texte: string; correct: boolean }[]
+  explication?: string
+}
+
+/** Proposition de l'IA à partir du PDF d'un cours, relue par le formateur. */
+export interface ContenuGenere {
+  resume: string
+  carte_mentale: NoeudCarte
+  cartes: CarteApprentissage[]
+  quiz: QuestionGeneree[]
+}
+
 /** Cours d'un module : PDF, code à copier, quiz noté facultatif, contenus générés puis relus. */
 export interface Cours {
   id: string

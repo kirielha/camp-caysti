@@ -1,6 +1,7 @@
 import { estAdmin, estAdminCamp, ficheVisible, nomComplet, peutModifierFiche, peutModifierProjet, peutProgrammer, peutValider, projetVisible } from '../lib/droits'
 import { nomDeFichier } from '../lib/fichiers'
 import { nouvelId } from '../lib/ids'
+import { contenuDemo } from '../lib/quizGenere'
 import { genererCode, normaliser } from '../lib/importEleves'
 import { tempsPilote, totaliser } from '../lib/scoring'
 import type { AtelierDuCamp, Choix, Eleve, EleveDuCamp, Fiche, GroupePourFormateur, LigneExport, Personnel, Question, ResumeProjet, TypeFiche, Utilisateur } from '../types'
@@ -11,6 +12,8 @@ import { ErreurDroits, type FicheEditable, type StaffRepository } from './staffR
 
 const maintenant = () => new Date().toISOString()
 
+
+let reglageIaDemo: import('../types').ReglageIa = { fournisseur: 'gemini', modele: 'gemini-3.5-flash' }
 
 export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
   // les vues de session du formateur reprennent celles de l'espace élève (même base locale)
@@ -527,6 +530,25 @@ export function creerStaffRepositoryLocal(db: BaseCamp): StaffRepository {
     },
 
     urlFichier: (chemin) => urlFichierLocal(db, chemin),
+
+    // ---------- IA : en démo, pas d'appel réel, un contenu d'exemple montre le circuit
+    async etatIa(p) {
+      if (!p.roles.length) throw new ErreurDroits('Réservé au personnel')
+      return { reglage: reglageIaDemo, fournisseurs: { gemini: false, anthropic: false, openai: false } }
+    },
+    async changerReglageIa(r, p) {
+      if (!p.roles.some((x) => x.role === 'super_admin')) throw new ErreurDroits('Seul un super-admin choisit l’IA')
+      reglageIaDemo = { ...r }
+    },
+    async testerIa() {
+      return 'mode démo : aucune IA appelée'
+    },
+    async genererContenuCours(chemin, titre, _langue, p) {
+      if (!p.roles.length) throw new ErreurDroits('Réservé au personnel')
+      if (!chemin) throw new ErreurDroits('PDF introuvable : déposez-le d’abord.')
+      await new Promise((r) => setTimeout(r, 400))
+      return { contenu: contenuDemo(titre || 'Cours'), fournisseur: 'démo', modele: 'exemple' }
+    },
 
     async structureCamp(campId) {
       const ateliers = await db.atelier.where('camp_id').equals(campId).toArray()

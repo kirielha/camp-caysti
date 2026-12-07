@@ -5,8 +5,9 @@ import { ErreurDroits, type ResumeFiche, type SaisieCours, type SaisieModule, ty
 import { peutModifierProjet, peutValider } from '../lib/droits'
 import { TAILLE_MAX_FICHIER, tailleLisible } from '../lib/fichiers'
 import { nouvelId } from '../lib/ids'
-import type { ProjetComplet, Technologie, TypeDepot, TypeFiche } from '../types'
+import type { Personnel, ProjetComplet, Technologie, TypeDepot, TypeFiche } from '../types'
 import { useStaff } from './contexteStaff'
+import { BlocGeneration, EditeurCarteMentale, EditeurCartes } from './GenerationCours'
 import { libelleDepot, libelleValidationProjet } from './libelles'
 
 const nouveauCours = (): SaisieCours => ({ id: nouvelId(), titre_fr: '', ressources: [] })
@@ -145,6 +146,7 @@ export function EditeurProjet() {
 
           {s.modules.map((m, i) => (
             <EditeurModule key={m.id} m={m} numero={i + 1} total={s.modules.length} fiches={fiches} lectureSeule={lectureSeule}
+              moi={moi} technologieId={s.projet.technologie_id} rechargerFiches={() => { void staff.fichesVisibles(moi).then(setFiches) }}
               maj={(patch) => majModule(i, patch)} majCours={(k, patch) => majCours(i, k, patch)}
               deplacer={(sens) => maj((x) => ({ ...x, modules: deplacer(x.modules, i, sens) }))}
               retirer={() => { if (window.confirm(`Retirer le module « ${m.titre_fr || i + 1} » et ses cours ?`)) maj((x) => ({ ...x, modules: x.modules.filter((_, k) => k !== i) })) }}
@@ -211,8 +213,9 @@ function ChoixFiche({ id, libelle, type, valeur, fiches, onChange }: {
   )
 }
 
-function EditeurModule({ m, numero, total, fiches, lectureSeule, maj, majCours, deplacer, retirer, deposer }: {
+function EditeurModule({ m, numero, total, fiches, lectureSeule, moi, technologieId, rechargerFiches, maj, majCours, deplacer, retirer, deposer }: {
   m: SaisieModule; numero: number; total: number; fiches: ResumeFiche[]; lectureSeule: boolean
+  moi: Personnel; technologieId?: string; rechargerFiches: () => void
   maj: (patch: Partial<SaisieModule>) => void
   majCours: (k: number, patch: Partial<SaisieCours>) => void
   deplacer: (sens: -1 | 1) => void
@@ -260,6 +263,7 @@ function EditeurModule({ m, numero, total, fiches, lectureSeule, maj, majCours, 
       {m.cours.map((c, k) => (
         <EditeurCours key={c.id} c={c} numero={`${numero}.${k + 1}`} premier={k === 0} dernier={k === m.cours.length - 1}
           fiches={fiches} lectureSeule={lectureSeule} maj={(patch) => majCours(k, patch)}
+          moi={moi} technologieId={technologieId} rechargerFiches={rechargerFiches}
           deplacer={(sens) => maj({ cours: deplacerListe(m.cours, k, sens) })}
           retirer={() => { if (window.confirm(`Retirer le cours « ${c.titre_fr || k + 1} » ?`)) maj({ cours: m.cours.filter((_, n) => n !== k) }) }}
           deposer={(f) => deposer(k, f)} />
@@ -292,8 +296,9 @@ function EditeurModule({ m, numero, total, fiches, lectureSeule, maj, majCours, 
 
 const deplacerListe = deplacer
 
-function EditeurCours({ c, numero, premier, dernier, fiches, lectureSeule, maj, deplacer: bouger, retirer, deposer }: {
+function EditeurCours({ c, numero, premier, dernier, fiches, lectureSeule, moi, technologieId, rechargerFiches, maj, deplacer: bouger, retirer, deposer }: {
   c: SaisieCours; numero: string; premier: boolean; dernier: boolean; fiches: ResumeFiche[]; lectureSeule: boolean
+  moi: Personnel; technologieId?: string; rechargerFiches: () => void
   maj: (patch: Partial<SaisieCours>) => void; deplacer: (sens: -1 | 1) => void; retirer: () => void; deposer: (f: File) => Promise<void>
 }) {
   const [envoi, setEnvoi] = useState(false)
@@ -358,6 +363,22 @@ function EditeurCours({ c, numero, premier, dernier, fiches, lectureSeule, maj, 
           </label>
         )}
       </div>
+
+      {!lectureSeule && <BlocGeneration c={c} moi={moi} technologieId={technologieId} maj={maj} onFicheCreee={rechargerFiches} />}
+
+      <p className="sous-titre-gestion">Carte mentale</p>
+      {c.carte_mentale ? (
+        lectureSeule ? <p className="aide">Carte mentale : {c.carte_mentale.titre}</p>
+          : <EditeurCarteMentale carte={c.carte_mentale} onChange={(carte_mentale) => maj({ carte_mentale })} />
+      ) : (
+        <p className="aide">
+          Aucune carte mentale.{' '}
+          {!lectureSeule && <button type="button" className="lien" onClick={() => maj({ carte_mentale: { titre: c.titre_fr || 'Idée centrale', enfants: [] } })}>En créer une à la main</button>}
+        </p>
+      )}
+
+      <p className="sous-titre-gestion">Cartes d’apprentissage ({c.cartes?.length ?? 0})</p>
+      {lectureSeule ? null : <EditeurCartes cartes={c.cartes ?? []} onChange={(cartes) => maj({ cartes: cartes.length ? cartes : undefined })} />}
 
       <p className="sous-titre-gestion">Code à copier</p>
       {c.ressources.map((r, n) => (
